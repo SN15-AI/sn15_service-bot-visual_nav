@@ -1,0 +1,86 @@
+robot:
+  name: sn15-chinna
+  base_frame: base_link
+  odom_frame: odom
+  map_frame: map
+  footprint:
+    radius_m: 0.32
+    padding_m: 0.08
+  limits:
+    max_linear_mps: 0.65
+    max_angular_radps: 1.2
+    max_linear_accel_mps2: 0.45
+    max_angular_accel_radps2: 1.5
+
+camera:
+  model: oak-d-pro
+  mount_frame: oakd_camera_link
+  mount_height_m: 0.85
+  pitch_deg: -8.0
+  fov: standard
+  streams:
+    rgb: true
+    stereo_depth: true
+    imu: true
+  depth:
+    source: stereo
+    min_m: 0.35
+    max_m: 6.0
+    min_confidence: 0.55
+  health:
+    max_frame_age_ms: 150
+    min_depth_valid_ratio: 0.18
+    min_tracked_features: 80
+
+mapping:
+  source: oakd_imu_only
+  lidar_enabled: false
+  metric_depth_required: true
+  monocular_mode: false
+  resolution_m: 0.05
+  local_width_m: 12.0
+  local_height_m: 12.0
+  obstacle_timeout_s: 1.0
+  inflation_radius_m: 0.42
+
+navigation:
+  planner: astar_grid
+  controller: pure_pursuit
+  control_rate_hz: 20.0
+  lookahead_m: 0.65
+  goal_tolerance_m: 0.12
+  yaw_tolerance_rad: 0.18
+
+safety:
+  command_timeout_s: 0.25
+  pose_timeout_s: 0.20
+  depth_timeout_s: 0.20
+  hard_stop_distance_m: 0.45
+  slow_distance_m: 1.20
+
+drive:
+  backend: null
+  enable_real_backend: false
+  hardware_backend_candidate: canalystii
+  can:
+    adapter: canalystii
+    usb_vid: "04d8"
+    usb_pid: "0053"
+    bitrate: 500000
+    channel: 0
+    motor_can_ids:
+      - "0x601"
+    socketcan_required: false
+
+compute:
+  prefer_gpu: true
+  gpu_required_for:
+    - visual_slam
+    - neural_inference
+    - dense_mapping
+  cuda:
+    execution_providers:
+      - tensorrt
+      - cuda
+      - cpu
+    require_nvidia_smi_visible: true

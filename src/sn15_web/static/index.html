@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SN15 Teleop</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #101418;
+        --panel: #171d23;
+        --panel-2: #202831;
+        --line: #32404d;
+        --text: #eef3f5;
+        --muted: #aab5bd;
+        --ok: #37b26c;
+        --warn: #e1a43b;
+        --danger: #d94b4b;
+        --accent: #4da3ff;
+        --current: #46d483;
+        --map-paper: #f4f7f9;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      button {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel-2);
+        color: var(--text);
+        min-height: 40px;
+        padding: 0 14px;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      .app {
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        min-height: 100vh;
+      }
+
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        background: #121820;
+      }
+
+      footer {
+        border-top: 1px solid var(--line);
+        border-bottom: 0;
+        color: var(--muted);
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 650;
+        letter-spacing: 0;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .tabs {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      .tab {
+        min-height: 32px;
+        padding: 0 11px;
+        border-radius: 6px;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .tab.active {
+        color: var(--text);
+        background: var(--panel-2);
+      }
+
+      .icon-button {
+        width: 40px;
+        min-width: 40px;
+        padding: 0;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px;
+        gap: 12px;
+        padding: 12px;
+        height: calc(100vh - 94px);
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      body.sidebar-collapsed main {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      body.sidebar-collapsed .side {
+        display: none;
+      }
+
+      main.maps-mode {
+        grid-template-columns: 1fr;
+        overflow: auto;
+      }
+
+      main.maps-mode .view,
+      main.maps-mode .side {
+        display: none;
+      }
+
+      .maps-page {
+        display: none;
+        min-height: 0;
+      }
+
+      main.maps-mode .maps-page {
+        display: grid;
+        grid-template-rows: auto auto minmax(0, 1fr);
+        gap: 12px;
+      }
+
+      .current-map-panel {
+        display: grid;
+        grid-template-columns: minmax(280px, 420px) minmax(0, 1fr);
+        gap: 12px;
+        align-items: start;
+        background: linear-gradient(180deg, #102618 0%, #142019 100%);
+        border: 2px solid var(--current);
+        border-radius: 8px;
+        padding: 12px;
+        box-shadow: 0 0 0 1px rgba(70, 212, 131, 0.25), 0 14px 36px rgba(0, 0, 0, 0.28);
+        position: relative;
+      }
+
+      .current-map-panel::before {
+        content: "ACTIVE MAP";
+        position: absolute;
+        top: -1px;
+        left: 12px;
+        transform: translateY(-50%);
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--current);
+        color: #06140c;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .current-map-panel img,
+      .map-card img,
+      .modal img {
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        border: 1px solid #9dacb6;
+        background-color: var(--map-paper);
+        background-image:
+          linear-gradient(rgba(19, 31, 38, 0.09) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(19, 31, 38, 0.09) 1px, transparent 1px);
+        background-size: 16px 16px;
+      }
+
+      .current-map-panel img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.15;
+        object-fit: contain;
+        border-radius: 6px;
+        cursor: zoom-in;
+      }
+
+      .current-map-empty {
+        background: var(--panel);
+        border: 1px dashed var(--line);
+      }
+
+      .current-map-empty::before {
+        content: none;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        padding: 0 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 800;
+        color: #06140c;
+        background: var(--current);
+      }
+
+      .current-map-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      .current-map-title strong {
+        font-size: 18px;
+      }
+
+      .current-map-note {
+        margin: 0 0 12px;
+        color: #c7f1d7;
+      }
+
+      .maps-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 12px;
+        align-content: start;
+      }
+
+      .map-card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px;
+        min-width: 0;
+      }
+
+      .map-card.current {
+        border: 2px solid var(--current);
+        background: #142018;
+        box-shadow: 0 0 0 1px rgba(70, 212, 131, 0.2);
+        position: relative;
+      }
+
+      .map-card.current::before {
+        content: "CURRENT";
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 1;
+        padding: 4px 9px;
+        border-radius: 999px;
+        color: #06140c;
+        background: var(--current);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .map-card img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.25;
+        object-fit: contain;
+        border-radius: 6px;
+        cursor: zoom-in;
+      }
+
+      @media (max-width: 900px) {
+        .current-map-panel {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .modal {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: none;
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 10px;
+        padding: 12px;
+        background: rgba(6, 8, 10, 0.92);
+      }
+
+      .modal.open {
+        display: grid;
+      }
+
+      .modal-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .modal img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        min-height: 0;
+        background: #e6eaec;
+        border-radius: 8px;
+      }
+
+      .view,
+      .side {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .view {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 8px;
+      }
+
+      .label-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        min-height: 26px;
+        color: var(--muted);
+      }
+
+      .frame {
+        position: relative;
+        min-height: 0;
+        background: #05080a;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+
+      .frame img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .side {
+        display: grid;
+        grid-template-rows: auto auto auto;
+        gap: 12px;
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px;
+      }
+
+      .map-img {
+        width: 100%;
+        max-height: 300px;
+        aspect-ratio: 1;
+        object-fit: contain;
+        background: #d9dee1;
+        border-radius: 6px;
+      }
+
+      .controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(56px, 1fr));
+        gap: 8px;
+        max-width: 260px;
+        margin: 0 auto;
+      }
+
+      .controls .wide {
+        grid-column: 1 / 4;
+        background: #402126;
+        border-color: #78343c;
+      }
+
+      .survey-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .survey-actions .record {
+        background: #173723;
+        border-color: #2d7f52;
+      }
+
+      .survey-actions .stop-record {
+        background: #3d2b12;
+        border-color: #855f1d;
+      }
+
+      .alignment-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .alignment-grid label {
+        display: grid;
+        gap: 3px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .alignment-grid input {
+        width: 100%;
+        min-height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #10161d;
+        color: var(--text);
+        padding: 0 8px;
+      }
+
+      .notice {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        color: var(--muted);
+        background: #111820;
+      }
+
+      .notice.warn {
+        color: #ffe6b4;
+        border-color: #855f1d;
+        background: #3d2b12;
+      }
+
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 12px;
+        margin-top: 10px;
+      }
+
+      .metric {
+        min-width: 0;
+      }
+
+      .metric span {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .metric strong {
+        display: block;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        min-height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--muted);
+        background: var(--panel);
+      }
+
+      .pill.ok {
+        color: #dff8e9;
+        border-color: #2d7f52;
+        background: #173723;
+      }
+
+      .pill.warn {
+        color: #ffe6b4;
+        border-color: #855f1d;
+        background: #3d2b12;
+      }
+
+      .pill.danger {
+        color: #ffdada;
+        border-color: #8d3232;
+        background: #3f1f1f;
+      }
+
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+          height: auto;
+          overflow: visible;
+        }
+
+        .side {
+          grid-template-rows: auto auto auto;
+          overflow: visible;
+        }
+
+        body.sidebar-collapsed .side {
+          display: grid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <h1>SN15 Vision Teleop</h1>
+        <div class="header-actions">
+          <div class="tabs" role="tablist" aria-label="Primary views">
+            <button id="tab-teleop" class="tab active" role="tab">Teleop</button>
+            <button id="tab-maps" class="tab" role="tab">Maps</button>
+          </div>
+          <button id="toggle-side" class="icon-button" title="Toggle map and controls panel" aria-label="Toggle map and controls panel">◧</button>
+          <span id="drive-pill" class="pill">drive</span>
+          <span id="vision-pill" class="pill">vision</span>
+        </div>
+      </header>
+      <main id="main">
+        <section class="view">
+          <div class="label-row">
+            <strong>Live camera</strong>
+            <span id="video-seq">waiting</span>
+          </div>
+          <div class="frame">
+            <img id="video" alt="Live camera feed" />
+          </div>
+        </section>
+        <aside class="side">
+          <section class="panel">
+            <div class="label-row">
+              <strong>Generated map</strong>
+              <span id="map-seq">waiting</span>
+            </div>
+            <img id="map" class="map-img" alt="Local occupancy map" />
+            <div class="metrics">
+              <div class="metric"><span>Nearest obstacle</span><strong id="nearest">n/a</strong></div>
+              <div class="metric"><span>Occupied cells</span><strong id="occupied">n/a</strong></div>
+              <div class="metric"><span>Depth pixels</span><strong id="depth-valid">n/a</strong></div>
+              <div class="metric"><span>Depth validity</span><strong id="depth-ratio">n/a</strong></div>
+              <div class="metric"><span>IMU gyro z</span><strong id="gyro-z">n/a</strong></div>
+            </div>
+            <div id="map-notice" class="notice">Local map only. Start a survey recording before driving a full-floor loop.</div>
+          </section>
+          <section class="panel">
+            <div class="label-row">
+              <strong>Arrow key teleop</strong>
+              <span id="cmd">0.00 / 0.00</span>
+            </div>
+            <div class="controls">
+              <span></span>
+              <button id="btn-up" aria-label="Forward">↑</button>
+              <span></span>
+              <button id="btn-left" aria-label="Turn left">←</button>
+              <button id="btn-stop" aria-label="Stop">■</button>
+              <button id="btn-right" aria-label="Turn right">→</button>
+              <span></span>
+              <button id="btn-down" aria-label="Reverse">↓</button>
+              <span></span>
+              <button class="wide" id="btn-estop">E-stop</button>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="label-row">
+              <strong>Survey recording</strong>
+              <span id="survey-state">idle</span>
+            </div>
+            <div class="survey-actions">
+              <button class="record" id="btn-record-start">Start</button>
+              <button class="stop-record" id="btn-record-stop">Stop</button>
+            </div>
+            <div class="metrics">
+              <div class="metric"><span>Mode</span><strong id="mode">unknown</strong></div>
+              <div class="metric"><span>Watchdog age</span><strong id="watchdog">n/a</strong></div>
+              <div class="metric"><span>Linear</span><strong id="linear">0.00 m/s</strong></div>
+              <div class="metric"><span>Angular</span><strong id="angular">0.00 rad/s</strong></div>
+              <div class="metric"><span>Output</span><strong id="survey-output">n/a</strong></div>
+              <div class="metric"><span>Frames</span><strong id="survey-frames">n/a</strong></div>
+            </div>
+          </section>
+        </aside>
+        <section class="maps-page">
+          <div class="label-row">
+            <strong>Generated Floor Maps</strong>
+            <button id="refresh-maps">Refresh</button>
+          </div>
+          <div id="canonical-summary" class="current-map-panel current-map-empty">No canonical map exported yet.</div>
+          <div id="maps-grid" class="maps-grid"></div>
+        </section>
+      </main>
+      <footer>
+        <span id="stream-status">connecting</span>
+        <span>Keys: ↑ ↓ ← →, Space stop</span>
+      </footer>
+    </div>
+    <div id="map-modal" class="modal" role="dialog" aria-modal="true" aria-label="Full map view">
+      <div class="modal-bar">
+        <strong id="modal-title">Map</strong>
+        <button id="modal-close">Close</button>
+      </div>
+      <img id="modal-map" alt="Full generated floor map" />
+    </div>
+    <script>
+      const video = document.getElementById("video");
+      const map = document.getElementById("map");
+      const state = {
+        maxLinear: 0.05,
+        maxAngular: 0.12,
+        linear: 0,
+        angular: 0,
+        keys: new Set(),
+        control: null,
+        stream: null,
+        controlReady: false,
+        sidebarCollapsed: false,
+        activeTab: "teleop"
+      };
+
+      function wsUrl(path) {
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        return `${proto}//${location.host}${path}`;
+      }
+
+      function setPill(id, text, cls) {
+        const el = document.getElementById(id);
+        el.textContent = text;
+        el.className = `pill ${cls || ""}`;
+      }
+
+      function connectControl() {
+        state.control = new WebSocket(wsUrl("/ws/control"));
+        state.control.addEventListener("open", () => {
+          state.controlReady = true;
+          sendCommand();
+        });
+        state.control.addEventListener("close", () => {
+          state.controlReady = false;
+          setPill("drive-pill", "drive disconnected", "danger");
+          setTimeout(connectControl, 1000);
+        });
+        state.control.addEventListener("message", (event) => {
+          const payload = JSON.parse(event.data);
+          if (payload.type === "state") updateDrive(payload.drive);
+          if (payload.type === "state" && payload.survey) updateSurvey(payload.survey);
+          if (payload.type === "survey") updateSurvey(payload.survey);
+        });
+      }
+
+      function connectStream() {
+        state.stream = new WebSocket(wsUrl("/ws/stream"));
+        state.stream.addEventListener("open", () => {
+          document.getElementById("stream-status").textContent = "stream connected";
+        });
+        state.stream.addEventListener("close", () => {
+          document.getElementById("stream-status").textContent = "stream reconnecting";
+          setPill("vision-pill", "vision disconnected", "danger");
+          setTimeout(connectStream, 1000);
+        });
+        state.stream.addEventListener("message", (event) => {
+          const payload = JSON.parse(event.data);
+          if (payload.type === "video") {
+            video.src = payload.image;
+            document.getElementById("video-seq").textContent = `seq ${payload.sequence}`;
+          } else if (payload.type === "map") {
+            map.src = payload.image;
+            document.getElementById("map-seq").textContent = `seq ${payload.sequence}`;
+            updateProjection(payload.projection);
+          } else if (payload.type === "telemetry") {
+            updateVision(payload.vision, payload.imu);
+            updateDrive(payload.drive);
+            updateSurvey(payload.survey);
+          }
+        });
+      }
+
+      function updateProjection(proj) {
+        if (!proj) return;
+        document.getElementById("nearest").textContent = proj.nearest_obstacle_m == null ? "n/a" : `${proj.nearest_obstacle_m.toFixed(2)} m`;
+        document.getElementById("occupied").textContent = String(proj.occupied_cells);
+        document.getElementById("depth-valid").textContent = String(proj.valid_depth_pixels);
+        const total = Math.max(1, proj.grid_width * proj.grid_height);
+        const ratioText = proj.valid_depth_pixels > 0 ? "active" : "0%";
+        document.getElementById("depth-ratio").textContent = ratioText;
+        const notice = document.getElementById("map-notice");
+        if (proj.valid_depth_pixels <= 0) {
+          notice.textContent = "Depth is currently invalid, so the local map is not useful for mapping yet.";
+          notice.className = "notice warn";
+        } else {
+          notice.textContent = "Local map only. Record a slow closed-loop survey to build the full-floor map offline.";
+          notice.className = "notice";
+        }
+      }
+
+      function updateVision(vision, imu) {
+        if (vision && vision.running) setPill("vision-pill", "vision live", "ok");
+        else if (vision && vision.error) setPill("vision-pill", "vision error", "danger");
+        else setPill("vision-pill", "vision starting", "warn");
+        if (imu && imu.gyro_radps) {
+          document.getElementById("gyro-z").textContent = `${imu.gyro_radps[2].toFixed(4)} rad/s`;
+        }
+      }
+
+      function updateDrive(drive) {
+        if (!drive) return;
+        document.getElementById("mode").textContent = drive.real_drive ? "real drive" : "dry run";
+        document.getElementById("watchdog").textContent = `${drive.watchdog_age_s.toFixed(3)} s`;
+        document.getElementById("linear").textContent = `${drive.last_command.linear_mps.toFixed(3)} m/s`;
+        document.getElementById("angular").textContent = `${drive.last_command.angular_radps.toFixed(3)} rad/s`;
+        setPill("drive-pill", drive.real_drive ? "drive armed" : "dry run", drive.real_drive ? "warn" : "ok");
+      }
+
+      function updateSurvey(survey) {
+        if (!survey) return;
+        document.getElementById("survey-state").textContent = survey.active ? `${survey.duration_s.toFixed(1)} s` : "idle";
+        document.getElementById("survey-output").textContent = survey.output_dir || survey.last_output_dir || "n/a";
+        const counts = survey.frame_counts || {};
+        document.getElementById("survey-frames").textContent = `rgb ${counts.rgb || 0}, depth ${counts.depth || 0}, imu ${counts.imu || 0}`;
+      }
+
+      function showTab(name) {
+        state.activeTab = name;
+        const main = document.getElementById("main");
+        main.classList.toggle("maps-mode", name === "maps");
+        document.getElementById("tab-teleop").classList.toggle("active", name === "teleop");
+        document.getElementById("tab-maps").classList.toggle("active", name === "maps");
+        if (name === "maps") loadMaps();
+      }
+
+      async function loadMaps() {
+        const grid = document.getElementById("maps-grid");
+        grid.innerHTML = "<div class=\"notice\">Loading maps...</div>";
+        try {
+          const [response, canonicalResponse] = await Promise.all([
+            fetch("/api/maps", { cache: "no-store" }),
+            fetch("/api/canonical-map", { cache: "no-store" })
+          ]);
+          const payload = await response.json();
+          const canonical = await canonicalResponse.json();
+          updateCanonicalSummary(canonical);
+          const currentSurvey = canonical && canonical.available ? canonical.metadata.source_survey : "";
+          const maps = payload.maps || [];
+          if (maps.length === 0) {
+            grid.innerHTML = "<div class=\"notice\">No generated floor maps found yet.</div>";
+            return;
+          }
+          grid.innerHTML = "";
+          for (const item of maps) {
+            const card = document.createElement("article");
+            const isCurrent = item.survey_name === currentSurvey;
+            card.className = isCurrent ? "map-card current" : "map-card";
+            const loop = item.estimated_loop_closure_error_m == null ? "n/a" : `${item.estimated_loop_closure_error_m.toFixed(2)} m`;
+            const length = item.trajectory_length_m == null ? "n/a" : `${item.trajectory_length_m.toFixed(2)} m`;
+            const duration = item.duration_s == null ? "n/a" : `${item.duration_s.toFixed(1)} s`;
+            card.innerHTML = `
+              <div class="label-row"><strong>${item.survey_name}</strong><span>${isCurrent ? '<span class="badge">CURRENT</span>' : ''} <a href="${item.report_url}" target="_blank" rel="noreferrer">report</a></span></div>
+              <img class="generated-map-thumb" data-title="${item.survey_name}" data-src="${item.image_url}?t=${Date.now()}" src="${item.image_url}?t=${Date.now()}" alt="Generated floor map ${item.survey_name}" />
+              <div class="metrics">
+                <div class="metric"><span>Duration</span><strong>${duration}</strong></div>
+                <div class="metric"><span>Trajectory</span><strong>${length}</strong></div>
+                <div class="metric"><span>Loop error</span><strong>${loop}</strong></div>
+                <div class="metric"><span>Depth frames</span><strong>${item.processed_depth_frames || "n/a"}</strong></div>
+                <div class="metric"><span>Occupied points</span><strong>${item.occupied_points || "n/a"}</strong></div>
+                <div class="metric"><span>Output</span><strong>${item.survey_dir}</strong></div>
+              </div>
+              <div class="alignment-grid">
+                <label>Rotate deg<input data-field="rotation_deg" type="number" step="1" value="0"></label>
+                <label>Scale<input data-field="scale" type="number" step="0.05" value="1"></label>
+                <label>Yaw deg<input data-field="yaw_offset_deg" type="number" step="1" value="0"></label>
+                <label>Origin X<input data-field="origin_x_m" type="number" step="0.05" value="0"></label>
+                <label>Origin Y<input data-field="origin_y_m" type="number" step="0.05" value="0"></label>
+                <button data-action="canonical" data-survey="${item.survey_name}">Set Current</button>
+              </div>
+            `;
+            grid.appendChild(card);
+          }
+          for (const thumb of document.querySelectorAll(".generated-map-thumb")) {
+            thumb.addEventListener("click", () => openMapModal(thumb.dataset.title, thumb.dataset.src));
+          }
+          for (const button of document.querySelectorAll("button[data-action='canonical']")) {
+            button.addEventListener("click", () => exportCanonicalMap(button));
+          }
+        } catch (error) {
+          grid.innerHTML = `<div class="notice warn">Failed to load maps: ${error}</div>`;
+        }
+      }
+
+      function updateCanonicalSummary(payload) {
+        const el = document.getElementById("canonical-summary");
+        if (!payload || !payload.available) {
+          el.textContent = "No canonical map exported yet.";
+          el.className = "current-map-panel current-map-empty";
+          return;
+        }
+        const meta = payload.metadata;
+        const src = `${payload.image_url}?t=${Date.now()}`;
+        el.innerHTML = `
+          <img id="current-map-preview" src="${src}" alt="Current canonical map" />
+          <div>
+            <div class="current-map-title"><strong>Current Navigation Map</strong><span class="badge">USED BY NAVIGATION</span></div>
+            <p class="current-map-note">This is the active canonical map. The generated maps below are candidates until you press Set Current.</p>
+            <div class="metrics">
+              <div class="metric"><span>Source survey</span><strong>${meta.source_survey}</strong></div>
+              <div class="metric"><span>Size</span><strong>${meta.width_px} x ${meta.height_px}</strong></div>
+              <div class="metric"><span>Resolution</span><strong>${meta.resolution_m.toFixed(3)} m/px</strong></div>
+              <div class="metric"><span>Rotation</span><strong>${meta.alignment.rotation_deg.toFixed(1)} deg</strong></div>
+              <div class="metric"><span>Scale</span><strong>${meta.alignment.scale.toFixed(2)}</strong></div>
+              <div class="metric"><span>Origin</span><strong>${meta.origin_x_m.toFixed(2)}, ${meta.origin_y_m.toFixed(2)}</strong></div>
+            </div>
+            <div class="survey-actions">
+              <button id="open-current-map">Open Full Map</button>
+              <a href="/api/canonical-map/image" target="_blank" rel="noreferrer"><button>Open Image</button></a>
+            </div>
+          </div>
+        `;
+        el.className = "current-map-panel";
+        document.getElementById("open-current-map").addEventListener("click", () => openMapModal("Current canonical map", src));
+        document.getElementById("current-map-preview").addEventListener("click", () => openMapModal("Current canonical map", src));
+      }
+
+      async function exportCanonicalMap(button) {
+        const card = button.closest(".map-card");
+        const payload = {};
+        for (const input of card.querySelectorAll("input[data-field]")) {
+          payload[input.dataset.field] = Number(input.value);
+        }
+        button.disabled = true;
+        button.textContent = "Saving";
+        try {
+          const response = await fetch(`/api/canonical-map/${button.dataset.survey}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (!response.ok) throw new Error(await response.text());
+          await loadMaps();
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Set Current";
+          alert(`Failed to set canonical map: ${error}`);
+        }
+      }
+
+      function openMapModal(title, src) {
+        document.getElementById("modal-title").textContent = title || "Map";
+        document.getElementById("modal-map").src = src;
+        document.getElementById("map-modal").classList.add("open");
+      }
+
+      function closeMapModal() {
+        document.getElementById("map-modal").classList.remove("open");
+        document.getElementById("modal-map").removeAttribute("src");
+      }
+
+      function recomputeCommand() {
+        const forward = state.keys.has("ArrowUp") ? 1 : 0;
+        const reverse = state.keys.has("ArrowDown") ? 1 : 0;
+        const left = state.keys.has("ArrowLeft") ? 1 : 0;
+        const right = state.keys.has("ArrowRight") ? 1 : 0;
+        state.linear = (forward - reverse) * state.maxLinear;
+        state.angular = (left - right) * state.maxAngular;
+        document.getElementById("cmd").textContent = `${state.linear.toFixed(2)} / ${state.angular.toFixed(2)}`;
+      }
+
+      function sendCommand() {
+        if (!state.controlReady || state.control.readyState !== WebSocket.OPEN) return;
+        state.control.send(JSON.stringify({ type: "teleop", linear: state.linear, angular: state.angular }));
+      }
+
+      function stop(reason) {
+        state.keys.clear();
+        recomputeCommand();
+        if (state.controlReady && state.control.readyState === WebSocket.OPEN) {
+          state.control.send(JSON.stringify({ type: "stop", reason }));
+        }
+      }
+
+      window.addEventListener("keydown", (event) => {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)) event.preventDefault();
+        if (event.key === " ") {
+          stop("space_stop");
+          return;
+        }
+        if (event.key.startsWith("Arrow")) {
+          state.keys.add(event.key);
+          recomputeCommand();
+          sendCommand();
+        }
+      });
+
+      window.addEventListener("keyup", (event) => {
+        if (event.key.startsWith("Arrow")) {
+          state.keys.delete(event.key);
+          recomputeCommand();
+          sendCommand();
+        }
+      });
+
+      document.getElementById("btn-up").addEventListener("pointerdown", () => { state.keys.add("ArrowUp"); recomputeCommand(); sendCommand(); });
+      document.getElementById("btn-down").addEventListener("pointerdown", () => { state.keys.add("ArrowDown"); recomputeCommand(); sendCommand(); });
+      document.getElementById("btn-left").addEventListener("pointerdown", () => { state.keys.add("ArrowLeft"); recomputeCommand(); sendCommand(); });
+      document.getElementById("btn-right").addEventListener("pointerdown", () => { state.keys.add("ArrowRight"); recomputeCommand(); sendCommand(); });
+      window.addEventListener("pointerup", () => stop("pointer_release"));
+      document.getElementById("btn-stop").addEventListener("click", () => stop("button_stop"));
+      document.getElementById("btn-estop").addEventListener("click", () => stop("estop"));
+      document.getElementById("btn-record-start").addEventListener("click", () => {
+        if (state.controlReady && state.control.readyState === WebSocket.OPEN) {
+          state.control.send(JSON.stringify({ type: "record_start" }));
+        }
+      });
+      document.getElementById("btn-record-stop").addEventListener("click", () => {
+        if (state.controlReady && state.control.readyState === WebSocket.OPEN) {
+          state.control.send(JSON.stringify({ type: "record_stop" }));
+        }
+      });
+      document.getElementById("toggle-side").addEventListener("click", () => {
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        document.body.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+      });
+      document.getElementById("tab-teleop").addEventListener("click", () => showTab("teleop"));
+      document.getElementById("tab-maps").addEventListener("click", () => showTab("maps"));
+      document.getElementById("refresh-maps").addEventListener("click", loadMaps);
+      document.getElementById("modal-close").addEventListener("click", closeMapModal);
+      document.getElementById("map-modal").addEventListener("click", (event) => {
+        if (event.target.id === "map-modal") closeMapModal();
+      });
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeMapModal();
+      });
+      window.addEventListener("blur", () => stop("window_blur"));
+      setInterval(sendCommand, 100);
+
+      connectControl();
+      connectStream();
+    </script>
+  </body>
+</html>

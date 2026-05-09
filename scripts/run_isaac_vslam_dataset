@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+set +u
+source /opt/ros/humble/setup.bash
+set -u
+
+GXF_ROOT=/opt/ros/humble/share/isaac_ros_gxf/gxf/lib
+export LD_LIBRARY_PATH="${GXF_ROOT}/serialization:${GXF_ROOT}/core:${GXF_ROOT}/std:${GXF_ROOT}/cuda:${GXF_ROOT}/multimedia:${GXF_ROOT}/npp:${GXF_ROOT}/logger:/opt/nvidia/vpi3/lib/x86_64-linux-gnu:/usr/local/cuda-12.2/targets/x86_64-linux/lib:/usr/local/cuda-12.2/lib64:${LD_LIBRARY_PATH:-}"
+export PYTHONPATH="${REPO_DIR}/src:${PYTHONPATH:-}"
+
+exec python3 -m sn15_vslam.isaac_runner "$@"

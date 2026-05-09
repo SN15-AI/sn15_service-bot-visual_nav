@@ -1,0 +1,6 @@
+canalystii==0.1
+depthai==2.29.0.0
+fastapi==0.136.1
+numpy==1.26.4
+pillow==12.2.0
+uvicorn[standard]==0.46.0

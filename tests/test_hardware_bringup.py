@@ -1,0 +1,164 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from sn15_drive.canalyst_transport import CanFrame
+from sn15_drive.hardware_bringup import REAL_HARDWARE_CONFIRMATION, run_zero_velocity_bringup
+from sn15_drive.preflight import DrivePreflightResult
+from sn15_drive.safety_audit import SafetyAuditLog
+
+
+class FakeOpenableTransport:
+    def __init__(self) -> None:
+        self.open_count = 0
+        self.close_count = 0
+        self.frames: list[CanFrame] = []
+
+    def open(self) -> None:
+        self.open_count += 1
+
+    def send_frame(self, frame: CanFrame) -> None:
+        self.frames.append(frame)
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
+class HardwareBringupTests(TestCase):
+    def test_default_dry_run_does_not_open_hardware(self) -> None:
+        result = run_zero_velocity_bringup()
+
+        self.assertTrue(result.accepted)
+        self.assertFalse(result.real_hardware)
+        self.assertFalse(result.opened_hardware)
+        self.assertEqual(len(result.frames), 4)
+        self.assertEqual(result.frames[0], {"can_id": "0x601", "data": "23ff600300000000"})
+        self.assertEqual(result.frames[-1], {"can_id": "0x601", "data": "23ff600300000000"})
+
+    def test_real_hardware_rejects_without_arm_token(self) -> None:
+        transport = FakeOpenableTransport()
+
+        result = run_zero_velocity_bringup(
+            real_hardware=True,
+            real_hardware_confirmation=REAL_HARDWARE_CONFIRMATION,
+            transport_factory=lambda: transport,
+        )
+
+        self.assertFalse(result.accepted)
+        self.assertEqual(transport.open_count, 0)
+        self.assertEqual(transport.frames, [])
+
+    def test_real_hardware_rejects_without_confirmation(self) -> None:
+        transport = FakeOpenableTransport()
+
+        result = run_zero_velocity_bringup(
+            real_hardware=True,
+            arm_token="ARM_SN15_DRIVE",
+            transport_factory=lambda: transport,
+        )
+
+        self.assertFalse(result.accepted)
+        self.assertEqual(transport.open_count, 0)
+        self.assertEqual(transport.frames, [])
+
+    def test_real_hardware_path_sends_only_zero_frame_then_closes(self) -> None:
+        transport = FakeOpenableTransport()
+        with TemporaryDirectory() as tmpdir:
+            audit = _audit_with_successful_adapter_health(Path(tmpdir) / "audit.jsonl")
+
+            result = run_zero_velocity_bringup(
+                real_hardware=True,
+                arm_token="ARM_SN15_DRIVE",
+                real_hardware_confirmation=REAL_HARDWARE_CONFIRMATION,
+                transport_factory=lambda: transport,
+                preflight=_passing_preflight,
+                audit_log=audit,
+            )
+
+        self.assertTrue(result.accepted)
+        self.assertTrue(result.opened_hardware)
+        self.assertEqual(transport.open_count, 1)
+        self.assertEqual(transport.close_count, 1)
+        self.assertEqual(len(transport.frames), 4)
+        self.assertEqual(transport.frames[0].data.hex(), "23ff600300000000")
+
+    def test_real_hardware_rejects_failed_preflight_before_opening(self) -> None:
+        transport = FakeOpenableTransport()
+        with TemporaryDirectory() as tmpdir:
+            audit = _audit_with_successful_adapter_health(Path(tmpdir) / "audit.jsonl")
+
+            result = run_zero_velocity_bringup(
+                real_hardware=True,
+                arm_token="ARM_SN15_DRIVE",
+                real_hardware_confirmation=REAL_HARDWARE_CONFIRMATION,
+                transport_factory=lambda: transport,
+                preflight=lambda: _preflight(False, "missing adapter"),
+                audit_log=audit,
+            )
+
+        self.assertFalse(result.accepted)
+        self.assertIn("preflight", result.reason)
+        self.assertEqual(transport.open_count, 0)
+
+    def test_real_hardware_rejects_without_audit_log_before_opening(self) -> None:
+        transport = FakeOpenableTransport()
+
+        result = run_zero_velocity_bringup(
+            real_hardware=True,
+            arm_token="ARM_SN15_DRIVE",
+            real_hardware_confirmation=REAL_HARDWARE_CONFIRMATION,
+            transport_factory=lambda: transport,
+            preflight=_passing_preflight,
+        )
+
+        self.assertFalse(result.accepted)
+        self.assertIn("audit", result.reason)
+        self.assertEqual(transport.open_count, 0)
+
+    def test_real_hardware_rejects_missing_adapter_health_stage_before_opening(self) -> None:
+        transport = FakeOpenableTransport()
+        with TemporaryDirectory() as tmpdir:
+            audit = SafetyAuditLog(Path(tmpdir) / "audit.jsonl")
+
+            result = run_zero_velocity_bringup(
+                real_hardware=True,
+                arm_token="ARM_SN15_DRIVE",
+                real_hardware_confirmation=REAL_HARDWARE_CONFIRMATION,
+                transport_factory=lambda: transport,
+                preflight=_passing_preflight,
+                audit_log=audit,
+            )
+
+        self.assertFalse(result.accepted)
+        self.assertIn("stage gate", result.reason)
+        self.assertEqual(transport.open_count, 0)
+
+
+def _passing_preflight() -> DrivePreflightResult:
+    return _preflight(True, "passed")
+
+
+def _preflight(passed: bool, reason: str) -> DrivePreflightResult:
+    return DrivePreflightResult(
+        passed=passed,
+        reason=reason,
+        adapter_present=passed,
+        library_available=passed,
+        expected_bitrate=500000,
+        expected_channel=0,
+        expected_motor_can_ids=("0x601",),
+        safe_to_actuate=False,
+        notes=(),
+    )
+
+
+def _audit_with_successful_adapter_health(path: Path) -> SafetyAuditLog:
+    audit = SafetyAuditLog(path)
+    audit.record(
+        event="adapter_health_real_hardware",
+        accepted=True,
+        real_hardware=True,
+        opened_hardware=True,
+        reason="passed",
+    )
+    return audit
