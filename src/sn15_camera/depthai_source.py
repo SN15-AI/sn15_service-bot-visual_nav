@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from time import monotonic, sleep
 from typing import Iterator
 
@@ -50,17 +51,32 @@ class DepthAICameraSource(CameraSource):
     and offline tools on machines without DepthAI installed.
     """
 
-    def __init__(self, fps: float = 15.0, usb_speed: str = "high") -> None:
+    def __init__(
+        self,
+        fps: float = 15.0,
+        usb_speed: str = "high",
+        *,
+        enable_feature_tracks: bool = True,
+        synchronized_stereo: bool = False,
+        mono_resolution: str = "400p",
+    ) -> None:
         self.fps = fps
         self.usb_speed = usb_speed
+        self.enable_feature_tracks = enable_feature_tracks
+        self.synchronized_stereo = synchronized_stereo
+        self.mono_resolution = mono_resolution
         self._capabilities: DepthAICapabilities | None = None
 
     def required_streams(self) -> tuple[str, ...]:
         capabilities = self._detect_capabilities()
         streams = ["rgb"]
         if capabilities.has_stereo:
-            streams += ["left", "right", "depth"]
-            streams += ["features_left", "features_right"]
+            if self.synchronized_stereo:
+                streams += ["stereo_pair", "depth"]
+            else:
+                streams += ["left", "right", "depth"]
+            if self.enable_feature_tracks:
+                streams += ["features_left", "features_right"]
         if capabilities.has_imu:
             streams.append("imu")
         return tuple(streams)
@@ -83,7 +99,8 @@ class DepthAICameraSource(CameraSource):
         if self.usb_speed != "auto":
             kwargs["maxUsbSpeed"] = _usb_speed(dai, self.usb_speed)
         with dai.Device(pipeline, **kwargs) as device:
-            queues = {stream: device.getOutputQueue(stream, maxSize=4, blocking=False) for stream in self.required_streams()}
+            streams = sorted(self.required_streams(), key=_stream_priority)
+            queues = {stream: device.getOutputQueue(stream, maxSize=_queue_size(stream), blocking=False) for stream in streams}
             start = monotonic()
             fallback_sequence = 0
             while duration_s is None or monotonic() - start < duration_s:
@@ -92,6 +109,8 @@ class DepthAICameraSource(CameraSource):
                     for packet in packets:
                         if stream == "imu":
                             yield from self._imu_samples(packet, fallback_sequence)
+                        elif stream == "stereo_pair":
+                            yield from self._synced_stereo_frames(packet, fallback_sequence)
                         elif stream.startswith("features_"):
                             yield self._features_from_packet(stream, packet, fallback_sequence)
                         else:
@@ -148,8 +167,9 @@ class DepthAICameraSource(CameraSource):
             mono_right = pipeline.create(dai.node.MonoCamera)
             mono_left.setBoardSocket(dai.CameraBoardSocket.CAM_B)
             mono_right.setBoardSocket(dai.CameraBoardSocket.CAM_C)
-            mono_left.setResolution(dai.MonoCameraProperties.SensorResolution.THE_400_P)
-            mono_right.setResolution(dai.MonoCameraProperties.SensorResolution.THE_400_P)
+            mono_resolution = _mono_resolution(dai, self.mono_resolution if self.synchronized_stereo else "800p")
+            mono_left.setResolution(mono_resolution)
+            mono_right.setResolution(mono_resolution)
             mono_left.setFps(self.fps)
             mono_right.setFps(self.fps)
 
@@ -162,11 +182,20 @@ class DepthAICameraSource(CameraSource):
             mono_left.out.link(stereo.left)
             mono_right.out.link(stereo.right)
 
-            self._xout(pipeline, mono_left.out, "left")
-            self._xout(pipeline, mono_right.out, "right")
+            if self.synchronized_stereo:
+                sync = pipeline.create(dai.node.Sync)
+                sync.setSyncThreshold(timedelta(milliseconds=20))
+                sync.setSyncAttempts(0)
+                mono_left.out.link(sync.inputs["left"])
+                mono_right.out.link(sync.inputs["right"])
+                self._xout(pipeline, sync.out, "stereo_pair")
+            else:
+                self._xout(pipeline, mono_left.out, "left")
+                self._xout(pipeline, mono_right.out, "right")
             self._xout(pipeline, stereo.depth, "depth")
-            self._feature_tracker_xout(pipeline, mono_left.out, "features_left")
-            self._feature_tracker_xout(pipeline, mono_right.out, "features_right")
+            if self.enable_feature_tracks:
+                self._feature_tracker_xout(pipeline, mono_left.out, "features_left")
+                self._feature_tracker_xout(pipeline, mono_right.out, "features_right")
 
         if capabilities.has_imu:
             imu = pipeline.create(dai.node.IMU)
@@ -218,7 +247,7 @@ class DepthAICameraSource(CameraSource):
             valid_ratio = float((frame > 0).sum()) / float(frame.size)
         return CameraFrame(
             stream=stream,
-            timestamp_ns=time_ns(),
+            timestamp_ns=_packet_timestamp_ns(packet),
             width=int(width),
             height=int(height),
             encoding=encoding,
@@ -233,11 +262,22 @@ class DepthAICameraSource(CameraSource):
             accel = imu_packet.acceleroMeter
             gyro = imu_packet.gyroscope
             yield ImuSample(
-                timestamp_ns=time_ns(),
+                timestamp_ns=_imu_timestamp_ns(imu_packet),
                 accel_mps2=(float(accel.x), float(accel.y), float(accel.z)),
                 gyro_radps=(float(gyro.x), float(gyro.y), float(gyro.z)),
                 sequence=sequence,
             )
+
+    @classmethod
+    def _synced_stereo_frames(cls, packet, sequence: int) -> Iterator[CameraFrame]:
+        left = _message_group_item(packet, "left")
+        right = _message_group_item(packet, "right")
+        if left is None or right is None:
+            return
+        if hasattr(left, "getSequenceNum"):
+            sequence = int(left.getSequenceNum())
+        yield cls._frame_from_packet("left", left, sequence)
+        yield cls._frame_from_packet("right", right, sequence)
 
     @staticmethod
     def _features_from_packet(stream: str, packet, sequence: int) -> FeatureTrackSample:
@@ -256,7 +296,7 @@ class DepthAICameraSource(CameraSource):
                     "tracking_status": str(getattr(feature, "trackingStatus", "")),
                 }
             )
-        return FeatureTrackSample(stream=stream, timestamp_ns=time_ns(), features=tuple(features), sequence=sequence)
+        return FeatureTrackSample(stream=stream, timestamp_ns=_packet_timestamp_ns(packet), features=tuple(features), sequence=sequence)
 
 
 def _color_resolution(dai):
@@ -274,6 +314,52 @@ def _usb_speed(dai, speed: str):
     raise ValueError(f"unsupported USB speed: {speed}")
 
 
+def _mono_resolution(dai, resolution: str):
+    sensor_resolution = dai.MonoCameraProperties.SensorResolution
+    if resolution == "400p":
+        return sensor_resolution.THE_400_P
+    if resolution == "800p":
+        return sensor_resolution.THE_800_P
+    raise ValueError(f"unsupported mono resolution: {resolution}")
+
+
+def _queue_size(stream: str) -> int:
+    if stream in {"stereo_pair", "left", "right", "depth", "rgb"}:
+        return 2
+    if stream == "imu":
+        return 8
+    return 4
+
+
+def _stream_priority(stream: str) -> int:
+    priorities = {
+        "stereo_pair": 0,
+        "left": 0,
+        "right": 0,
+        "imu": 1,
+        "rgb": 2,
+        "depth": 3,
+    }
+    return priorities.get(stream, 4)
+
+
+def _message_group_item(group, name: str):
+    for getter_name in ("get", "getMessage"):
+        getter = getattr(group, getter_name, None)
+        if getter is None:
+            continue
+        try:
+            item = getter(name)
+        except Exception:
+            continue
+        if item is not None:
+            return item
+    try:
+        return group[name]
+    except Exception:
+        return None
+
+
 def _camera_feature_to_dict(feature) -> dict[str, object]:
     return {
         "socket": str(feature.socket).split(".")[-1],
@@ -284,6 +370,33 @@ def _camera_feature_to_dict(feature) -> dict[str, object]:
         "supported_types": [str(sensor_type).split(".")[-1] for sensor_type in feature.supportedTypes],
         "has_autofocus": bool(feature.hasAutofocus),
     }
+
+
+def _packet_timestamp_ns(packet) -> int:
+    for name in ("getTimestampDevice", "getTimestamp"):
+        if hasattr(packet, name):
+            try:
+                return _duration_to_ns(getattr(packet, name)())
+            except Exception:
+                pass
+    return time_ns()
+
+
+def _imu_timestamp_ns(packet) -> int:
+    for sensor in (getattr(packet, "acceleroMeter", None), getattr(packet, "gyroscope", None)):
+        timestamp = getattr(sensor, "timestampDevice", None) if sensor is not None else None
+        if timestamp is not None:
+            try:
+                return _duration_to_ns(timestamp)
+            except Exception:
+                pass
+    return time_ns()
+
+
+def _duration_to_ns(value) -> int:
+    if hasattr(value, "total_seconds"):
+        return int(float(value.total_seconds()) * 1_000_000_000)
+    return int(float(value) * 1_000_000_000)
 
 
 def _to_json_text(value) -> str:

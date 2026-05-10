@@ -1,0 +1,8 @@
+<library path="sn15_rviz_plugins">
+  <class
+    name="sn15_rviz_plugins/Safety Panel"
+    type="sn15_rviz_plugins::SafetyPanel"
+    base_class_type="rviz_common::Panel">
+    <description>SN15 safety controls for software e-stop and safety-gate reset.</description>
+  </class>
+</library>

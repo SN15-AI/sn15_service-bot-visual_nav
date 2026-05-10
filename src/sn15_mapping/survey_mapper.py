@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from sn15_camera.dataset import RecordedDataset, RecordedFrame
@@ -48,6 +49,8 @@ class SurveyMapReport:
     visual_rejected_steps: int | None = None
     visual_avg_inliers: float | None = None
     pose_backend_reason: str | None = None
+    clean_navigation_map: str | None = None
+    debug_overlay_map: str | None = None
 
 
 def load_teleop_commands(dataset_dir: Path) -> list[TeleopCommandSample]:
@@ -102,6 +105,8 @@ def build_floor_map(
     map_resolution_m: float = 0.05,
     local_projection_config: DepthProjectionConfig | None = None,
     pose_quality_gate: BackendQualityGate | None = None,
+    pose_samples: list[Pose2D] | None = None,
+    pose_source_name: str = "precomputed_pose_json",
 ) -> SurveyMapReport:
     dataset = RecordedDataset(dataset_dir)
     depth_frames = dataset.streams.get("depth", [])
@@ -109,23 +114,33 @@ def build_floor_map(
         raise ValueError("survey dataset has no depth frames")
     selected_frames = depth_frames[:: max(1, frame_stride)][:max_frames]
     frame_times = [frame.timestamp_ns / 1_000_000_000.0 for frame in selected_frames]
-    backend_result = _select_trajectory(dataset_dir, output_dir, pose_quality_gate)
-    if not backend_result.usable:
-        raise RuntimeError(f"Isaac ROS Visual SLAM pose is required: {backend_result.reason}")
-    poses = resample_pose_samples(backend_result.poses, frame_times)
+    backend_result = None
+    if pose_samples is None:
+        backend_result = _select_trajectory(dataset_dir, output_dir, pose_quality_gate)
+        if not backend_result.usable:
+            raise RuntimeError(f"Isaac ROS Visual SLAM pose is required: {backend_result.reason}")
+        pose_samples = backend_result.poses
+        pose_source_name = backend_result.backend
+    poses = resample_pose_samples(pose_samples, frame_times)
     projector = DepthToGridProjector(local_projection_config or DepthProjectionConfig(sample_stride=8, inflation_radius_m=0.15))
 
     occupied_points: list[Point2D] = []
+    occupied_batches: list[tuple[Pose2D, list[Point2D]]] = []
     for frame, pose in zip(selected_frames, poses):
         depth = dataset.load_depth_mm(frame)
         intrinsics = intrinsics_for_depth(dataset, frame)
         local_grid, _ = projector.project(depth, intrinsics)
-        occupied_points.extend(_global_occupied_points(local_grid, pose))
+        frame_points = _global_occupied_points(local_grid, pose)
+        occupied_points.extend(frame_points)
+        occupied_batches.append((pose, frame_points))
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    image, report_dims = render_floor_map(occupied_points, poses, map_resolution_m=map_resolution_m)
+    image, report_dims = render_navigation_map(occupied_batches, poses, map_resolution_m=map_resolution_m)
+    debug_image, _ = render_floor_map(occupied_points, poses, map_resolution_m=map_resolution_m)
     image_path = output_dir / "floor_map.png"
+    debug_path = output_dir / "floor_map_debug.png"
     image.save(image_path)
+    debug_image.save(debug_path)
 
     trajectory_length = _trajectory_length(poses)
     loop_error = math.hypot(poses[-1].x_m - poses[0].x_m, poses[-1].y_m - poses[0].y_m) if len(poses) > 1 else None
@@ -140,11 +155,13 @@ def build_floor_map(
         trajectory_duration_s=(frame_times[-1] - frame_times[0]) if len(frame_times) > 1 else 0.0,
         trajectory_length_m=trajectory_length,
         estimated_loop_closure_error_m=loop_error,
-        trajectory_source=backend_result.backend,
-        visual_successful_steps=_int_metric(backend_result.metrics, "successful_steps"),
-        visual_rejected_steps=_int_metric(backend_result.metrics, "rejected_steps"),
-        visual_avg_inliers=_float_metric(backend_result.metrics, "avg_inliers"),
-        pose_backend_reason=backend_result.reason,
+        trajectory_source=pose_source_name,
+        visual_successful_steps=_int_metric(backend_result.metrics, "successful_steps") if backend_result is not None else None,
+        visual_rejected_steps=_int_metric(backend_result.metrics, "rejected_steps") if backend_result is not None else None,
+        visual_avg_inliers=_float_metric(backend_result.metrics, "avg_inliers") if backend_result is not None else None,
+        pose_backend_reason=backend_result.reason if backend_result is not None else "reused precomputed pose trajectory",
+        clean_navigation_map=str(image_path),
+        debug_overlay_map=str(debug_path),
     )
     (output_dir / "floor_map_report.json").write_text(json.dumps(asdict(report), indent=2, sort_keys=True), encoding="utf-8")
     (output_dir / "trajectory.json").write_text(json.dumps([asdict(pose) for pose in poses], indent=2), encoding="utf-8")
@@ -166,6 +183,19 @@ def _select_trajectory(dataset_dir: Path, output_dir: Path, pose_quality_gate: B
         ),
     )
     return selected
+
+
+def load_pose_track(path: Path) -> list[Pose2D]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return [
+        Pose2D(
+            timestamp_s=float(item["timestamp_s"]),
+            x_m=float(item["x_m"]),
+            y_m=float(item["y_m"]),
+            yaw_rad=float(item["yaw_rad"]),
+        )
+        for item in raw
+    ]
 
 
 def _int_metric(metrics: dict[str, object], key: str) -> int | None:
@@ -219,6 +249,113 @@ def render_floor_map(
     return image, (width, height)
 
 
+def render_navigation_map(
+    occupied_batches: list[tuple[Pose2D, list[Point2D]]],
+    trajectory: list[Pose2D],
+    *,
+    map_resolution_m: float,
+    margin_m: float = 1.0,
+    free_ray_stride: int = 12,
+    max_rays_per_pose: int = 220,
+    robot_corridor_radius_m: float = 0.34,
+) -> tuple[Image.Image, tuple[int, int]]:
+    occupied_points = [point for _pose, points in occupied_batches for point in points]
+    points = occupied_points + [Point2D(pose.x_m, pose.y_m) for pose in trajectory]
+    if not points:
+        image = Image.new("RGB", (128, 128), (172, 181, 188))
+        return image, image.size
+
+    min_x = min(point.x for point in points) - margin_m
+    max_x = max(point.x for point in points) + margin_m
+    min_y = min(point.y for point in points) - margin_m
+    max_y = max(point.y for point in points) + margin_m
+    width = max(64, int(math.ceil((max_x - min_x) / map_resolution_m)))
+    height = max(64, int(math.ceil((max_y - min_y) / map_resolution_m)))
+    hit_counts = np.zeros((height, width), dtype=np.uint16)
+    free_counts = np.zeros((height, width), dtype=np.uint16)
+
+    def to_cell(point: Point2D) -> tuple[int, int]:
+        col = int((point.x - min_x) / map_resolution_m)
+        row = int((point.y - min_y) / map_resolution_m)
+        return row, col
+
+    for pose, batch in occupied_batches:
+        origin = Point2D(pose.x_m, pose.y_m)
+        origin_cell = to_cell(origin)
+        for point in batch:
+            row, col = to_cell(point)
+            if 0 <= row < height and 0 <= col < width:
+                hit_counts[row, col] = min(65535, int(hit_counts[row, col]) + 1)
+        if not batch:
+            continue
+        ray_points = batch[:: max(1, free_ray_stride)]
+        if len(ray_points) > max_rays_per_pose:
+            step = max(1, len(ray_points) // max_rays_per_pose)
+            ray_points = ray_points[::step][:max_rays_per_pose]
+        for point in ray_points:
+            end_cell = to_cell(point)
+            for row, col in _bresenham_cells(origin_cell, end_cell)[:-2]:
+                if 0 <= row < height and 0 <= col < width:
+                    free_counts[row, col] = min(65535, int(free_counts[row, col]) + 1)
+
+    _mark_trajectory_corridor(free_counts, trajectory, to_cell, map_resolution_m, robot_corridor_radius_m)
+
+    unknown = np.full((height, width, 3), (172, 181, 188), dtype=np.uint8)
+    free_mask = (free_counts >= 1) & (hit_counts < 4)
+    occupied_mask = (hit_counts >= 3) & (hit_counts >= (free_counts * 2 + 2))
+    # Free evidence from the driven corridor should remain readable even where sparse
+    # depth speckles touched the same cells, but strong occupied evidence wins.
+    data = unknown
+    data[free_mask] = (242, 246, 248)
+    data[occupied_mask] = (188, 48, 48)
+    return Image.fromarray(np.flipud(data), mode="RGB"), (width, height)
+
+
+def _mark_trajectory_corridor(
+    free_counts: np.ndarray,
+    trajectory: list[Pose2D],
+    to_cell,
+    resolution_m: float,
+    radius_m: float,
+) -> None:
+    radius_cells = max(1, int(math.ceil(radius_m / resolution_m)))
+    height, width = free_counts.shape
+    for pose in trajectory:
+        center_row, center_col = to_cell(Point2D(pose.x_m, pose.y_m))
+        for d_row in range(-radius_cells, radius_cells + 1):
+            for d_col in range(-radius_cells, radius_cells + 1):
+                if math.hypot(d_row, d_col) * resolution_m > radius_m:
+                    continue
+                row = center_row + d_row
+                col = center_col + d_col
+                if 0 <= row < height and 0 <= col < width:
+                    free_counts[row, col] = max(int(free_counts[row, col]), 3)
+
+
+def _bresenham_cells(start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, int]]:
+    row0, col0 = start
+    row1, col1 = end
+    d_col = abs(col1 - col0)
+    d_row = -abs(row1 - row0)
+    step_col = 1 if col0 < col1 else -1
+    step_row = 1 if row0 < row1 else -1
+    err = d_col + d_row
+    row, col = row0, col0
+    cells: list[tuple[int, int]] = []
+    while True:
+        cells.append((row, col))
+        if row == row1 and col == col1:
+            break
+        err2 = 2 * err
+        if err2 >= d_row:
+            err += d_row
+            col += step_col
+        if err2 <= d_col:
+            err += d_col
+            row += step_row
+    return cells
+
+
 def _global_occupied_points(local_grid: OccupancyGrid, robot_pose: Pose2D) -> list[Point2D]:
     c_yaw = math.cos(robot_pose.yaw_rad)
     s_yaw = math.sin(robot_pose.yaw_rad)
@@ -266,15 +403,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-frames", type=int, default=500)
     parser.add_argument("--frame-stride", type=int, default=6)
     parser.add_argument("--resolution", type=float, default=0.05)
+    parser.add_argument("--pose-json", type=Path)
     args = parser.parse_args(argv)
 
     output = args.output or (args.dataset_dir / "floor_map")
+    pose_samples = load_pose_track(args.pose_json) if args.pose_json is not None else None
     report = build_floor_map(
         args.dataset_dir,
         output,
         max_frames=args.max_frames,
         frame_stride=args.frame_stride,
         map_resolution_m=args.resolution,
+        pose_samples=pose_samples,
     )
     print(json.dumps(asdict(report), indent=2, sort_keys=True))
     return 0 if report.occupied_points > 0 else 2

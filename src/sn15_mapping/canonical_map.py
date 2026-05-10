@@ -78,8 +78,10 @@ def export_canonical_map(
         "yaw_offset_deg": alignment.yaw_offset_deg,
         "alignment": asdict(alignment),
         "notes": [
+            "White pixels are observed traversable/free space.",
             "Red pixels are occupied obstacle evidence from OAK-D depth projection.",
-            "This is a canonical map export for inspection and future localization/planning.",
+            "Gray pixels are unknown/unobserved space and are not traversable for planning.",
+            "Debug trajectory overlays are intentionally excluded from the canonical navigation map.",
             "Manual surveys without a pose source are not metrically complete until visual-inertial pose estimation is added.",
         ],
     }

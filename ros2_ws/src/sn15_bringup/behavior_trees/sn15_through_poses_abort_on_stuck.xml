@@ -1,0 +1,26 @@
+<!--
+  SN15 validation behavior tree for NavigateThroughPoses.
+
+  This tree intentionally avoids Spin, BackUp, and Wait recovery actions. It is
+  installed as the default through-poses tree so bt_navigator activation does not
+  require motion-recovery action servers that are unsafe during validation.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateThroughPosesWithReplanning">
+      <RateController hz="0.333">
+        <RecoveryNode number_of_retries="1" name="ComputePathThroughPoses">
+          <ReactiveSequence>
+            <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="0.7"/>
+            <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+          </ReactiveSequence>
+          <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+        </RecoveryNode>
+      </RateController>
+      <RecoveryNode number_of_retries="1" name="FollowPathAbortOnFailure">
+        <FollowPath path="{path}" controller_id="FollowPath"/>
+        <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+      </RecoveryNode>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

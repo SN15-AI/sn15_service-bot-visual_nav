@@ -156,6 +156,186 @@
         gap: 12px;
       }
 
+      main.editor-mode {
+        grid-template-columns: 1fr;
+        overflow: hidden;
+      }
+
+      main.editor-mode .view,
+      main.editor-mode .side,
+      main.editor-mode .maps-page {
+        display: none;
+      }
+
+      .editor-page {
+        display: none;
+        min-height: 0;
+      }
+
+      main.editor-mode .editor-page {
+        display: grid;
+        grid-template-columns: 280px minmax(0, 1fr) 300px;
+        gap: 12px;
+        min-height: 0;
+      }
+
+      .editor-tools,
+      .editor-info {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+        min-height: 0;
+        overflow-y: auto;
+      }
+
+      .tool-group {
+        display: grid;
+        gap: 8px;
+      }
+
+      .mode-button.active {
+        border-color: var(--accent);
+        background: #123253;
+        color: #e4f1ff;
+      }
+
+      .editor-canvas-panel {
+        display: grid;
+        grid-template-rows: auto auto minmax(0, 1fr);
+        gap: 8px;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .editor-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .editor-toolbar .toolbar-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .editor-mission-bar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: center;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #121820;
+      }
+
+      .mission-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+
+      .mission-actions .danger {
+        background: #402126;
+        border-color: #78343c;
+      }
+
+      .mission-actions .warn {
+        background: #3d2b12;
+        border-color: #855f1d;
+      }
+
+      .mission-actions .ok {
+        background: #173723;
+        border-color: #2d7f52;
+      }
+
+      .map-editor-frame {
+        position: relative;
+        min-height: 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #05080a;
+        overflow: hidden;
+      }
+
+      #map-editor-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: crosshair;
+      }
+
+      .legend {
+        display: grid;
+        gap: 6px;
+        color: var(--muted);
+      }
+
+      .legend-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .swatch {
+        width: 18px;
+        height: 12px;
+        border-radius: 3px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+      }
+
+      .swatch.keepout {
+        background: rgba(217, 75, 75, 0.65);
+      }
+
+      .swatch.path {
+        background: #4da3ff;
+      }
+
+      .swatch.return {
+        background: #a781ff;
+      }
+
+      .swatch.start {
+        background: #37b26c;
+      }
+
+      .swatch.goal {
+        background: #e1a43b;
+      }
+
+      .swatch.robot {
+        background: #38d6c8;
+      }
+
+      .item-list {
+        display: grid;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .list-item {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 6px;
+        align-items: center;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #111820;
+      }
+
+      .list-item button {
+        min-height: 30px;
+        padding: 0 8px;
+      }
+
       .current-map-panel {
         display: grid;
         grid-template-columns: minmax(280px, 420px) minmax(0, 1fr);
@@ -203,6 +383,45 @@
         object-fit: contain;
         border-radius: 6px;
         cursor: zoom-in;
+      }
+
+      .map-planner {
+        display: grid;
+        gap: 10px;
+      }
+
+      .map-canvas-wrap {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 1.15;
+        min-height: 240px;
+        background: var(--map-paper);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+
+      .map-canvas-wrap img,
+      .map-canvas-wrap canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .map-canvas-wrap canvas {
+        cursor: crosshair;
+      }
+
+      .planner-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .planner-actions button.active {
+        border-color: var(--accent);
+        background: #123253;
       }
 
       .current-map-empty {
@@ -341,8 +560,24 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 10px;
         min-height: 26px;
         color: var(--muted);
+      }
+
+      .stream-toggles {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .stream-toggles label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
       }
 
       .frame {
@@ -514,6 +749,15 @@
           overflow: visible;
         }
 
+        main.editor-mode .editor-page {
+          grid-template-columns: 1fr;
+          min-height: 900px;
+        }
+
+        .map-editor-frame {
+          min-height: 560px;
+        }
+
         .side {
           grid-template-rows: auto auto auto;
           overflow: visible;
@@ -532,6 +776,7 @@
         <div class="header-actions">
           <div class="tabs" role="tablist" aria-label="Primary views">
             <button id="tab-teleop" class="tab active" role="tab">Teleop</button>
+            <button id="tab-editor" class="tab" role="tab">Map Editor</button>
             <button id="tab-maps" class="tab" role="tab">Maps</button>
           </div>
           <button id="toggle-side" class="icon-button" title="Toggle map and controls panel" aria-label="Toggle map and controls panel">◧</button>
@@ -543,7 +788,10 @@
         <section class="view">
           <div class="label-row">
             <strong>Live camera</strong>
-            <span id="video-seq">waiting</span>
+            <span class="stream-toggles">
+              <label><input id="stream-video-enabled" type="checkbox" /> Video</label>
+              <span id="video-seq">off</span>
+            </span>
           </div>
           <div class="frame">
             <img id="video" alt="Live camera feed" />
@@ -553,7 +801,10 @@
           <section class="panel">
             <div class="label-row">
               <strong>Generated map</strong>
-              <span id="map-seq">waiting</span>
+              <span class="stream-toggles">
+                <label><input id="stream-map-enabled" type="checkbox" /> Map</label>
+                <span id="map-seq">off</span>
+              </span>
             </div>
             <img id="map" class="map-img" alt="Local occupancy map" />
             <div class="metrics">
@@ -610,6 +861,122 @@
           <div id="canonical-summary" class="current-map-panel current-map-empty">No canonical map exported yet.</div>
           <div id="maps-grid" class="maps-grid"></div>
         </section>
+        <section class="editor-page">
+          <aside class="editor-tools">
+            <section class="panel">
+              <div class="label-row">
+                <strong>Map Tools</strong>
+                <span id="editor-zoom-label">100%</span>
+              </div>
+              <div class="tool-group">
+                <button class="mode-button active" data-editor-mode="pan">Pan / Inspect</button>
+                <button class="mode-button" data-editor-mode="start">Set Start</button>
+                <button class="mode-button" data-editor-mode="goal">Set Goal</button>
+                <button class="mode-button" data-editor-mode="keepout">Draw Keepout Box</button>
+              </div>
+              <div class="survey-actions">
+                <button id="editor-zoom-in">Zoom In</button>
+                <button id="editor-zoom-out">Zoom Out</button>
+                <button id="editor-fit">Fit Map</button>
+                <button id="editor-preview">Preview Path</button>
+              </div>
+              <div class="notice">Use Pan / Inspect to drag the map. Use Draw Keepout Box, then drag from one corner to the opposite corner.</div>
+            </section>
+            <section class="panel">
+              <div class="label-row">
+                <strong>Save Markings</strong>
+                <span id="editor-save-state">idle</span>
+              </div>
+              <div class="tool-group">
+                <button id="editor-save-goal">Save Goal</button>
+                <button id="editor-save-keepout">Save Keepout Box</button>
+                <button id="editor-set-robot">Set Robot Here</button>
+                <button id="editor-clear-selection">Clear Selection</button>
+              </div>
+            </section>
+          </aside>
+          <section class="editor-canvas-panel">
+            <div class="editor-toolbar">
+              <div>
+                <strong>Current Navigation Map</strong>
+                <span id="editor-map-status" class="pill">loading</span>
+              </div>
+              <div class="toolbar-buttons">
+                <button id="editor-refresh">Refresh</button>
+                <button id="editor-open-image">Open Image</button>
+              </div>
+            </div>
+            <div class="editor-mission-bar">
+              <div>
+                <div class="label-row">
+                  <strong>Navigation Mission</strong>
+                  <span id="editor-nav-state">idle</span>
+                </div>
+                <div id="editor-nav-message" class="notice">Set a goal to preview the outbound and return route.</div>
+              </div>
+              <div class="mission-actions">
+                <button class="ok" id="editor-navigate">Navigate Round Trip</button>
+                <button class="warn" id="editor-nav-pause">Pause</button>
+                <button class="ok" id="editor-nav-resume">Resume</button>
+                <button class="danger" id="editor-nav-estop">Emergency Stop</button>
+              </div>
+            </div>
+            <div class="map-editor-frame">
+              <canvas id="map-editor-canvas" aria-label="Interactive current navigation map"></canvas>
+            </div>
+          </section>
+          <aside class="editor-info">
+            <section class="panel">
+              <div class="label-row">
+                <strong>Selection</strong>
+                <span id="editor-mode-label">Pan</span>
+              </div>
+              <div class="metrics">
+                <div class="metric"><span>Start</span><strong id="editor-start">not set</strong></div>
+                <div class="metric"><span>Goal</span><strong id="editor-goal">not set</strong></div>
+                <div class="metric"><span>Keepout draft</span><strong id="editor-box">not set</strong></div>
+                <div class="metric"><span>Path</span><strong id="editor-path">not previewed</strong></div>
+                <div class="metric"><span>Robot pose</span><strong id="editor-robot-pose">not set</strong></div>
+                <div class="metric"><span>Pose source</span><strong id="editor-pose-source">n/a</strong></div>
+                <div class="metric"><span>Pose jump</span><strong id="editor-pose-jump">n/a</strong></div>
+                <div class="metric"><span>Nearest obstacle</span><strong id="editor-nearest-obstacle">n/a</strong></div>
+        <div class="metric"><span>VSLAM stereo</span><strong id="editor-vslam-rate">n/a</strong></div>
+        <div class="metric"><span>VSLAM gap</span><strong id="editor-vslam-gap">n/a</strong></div>
+        <div class="metric"><span>VSLAM pose rate</span><strong id="editor-vslam-pose-rate">n/a</strong></div>
+        <div class="metric"><span>VSLAM readiness</span><strong id="editor-vslam-ready">n/a</strong></div>
+        <div class="metric"><span>Pointer</span><strong id="editor-pointer">outside map</strong></div>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="label-row">
+                <strong>Legend</strong>
+                <span>overlay</span>
+              </div>
+              <div class="legend">
+                <div class="legend-row"><span class="swatch keepout"></span><span>Keepout / no-go zone</span></div>
+                <div class="legend-row"><span class="swatch path"></span><span>Preview path</span></div>
+                <div class="legend-row"><span class="swatch return"></span><span>Return path</span></div>
+                <div class="legend-row"><span class="swatch start"></span><span>Start point</span></div>
+                <div class="legend-row"><span class="swatch goal"></span><span>Goal point</span></div>
+                <div class="legend-row"><span class="swatch robot"></span><span>Live robot pose estimate</span></div>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="label-row">
+                <strong>Saved Keepouts</strong>
+                <span id="editor-keepout-count">0</span>
+              </div>
+              <div id="editor-keepout-list" class="item-list"></div>
+            </section>
+            <section class="panel">
+              <div class="label-row">
+                <strong>Saved Goals</strong>
+                <span id="editor-goal-count">0</span>
+              </div>
+              <div id="editor-goal-list" class="item-list"></div>
+            </section>
+          </aside>
+        </section>
       </main>
       <footer>
         <span id="stream-status">connecting</span>
@@ -635,8 +1002,43 @@
         control: null,
         stream: null,
         controlReady: false,
+        streamVideo: false,
+        streamMap: false,
+        streamReconnectRequested: false,
         sidebarCollapsed: false,
-        activeTab: "teleop"
+        activeTab: "teleop",
+        canonical: null,
+        annotations: { format: "sn15_map_annotations_v1", zones: [], goals: [] },
+        livePose: { available: false },
+        projection: null,
+        vslamHealth: null,
+        navigation: { state: "idle", message: "no navigation mission has been requested", gate_failures: [] },
+        navigationPreflight: { ready: false, gate_failures: [] },
+        plan: null,
+        plannerMode: "start",
+        plannerStart: null,
+        plannerGoal: null,
+        editor: {
+          mode: "pan",
+          image: null,
+          scale: 1,
+          minScale: 0.1,
+          maxScale: 12,
+          offsetX: 0,
+          offsetY: 0,
+          dragging: false,
+          dragKind: "pan",
+          pointerId: null,
+          lastX: 0,
+          lastY: 0,
+          start: null,
+          goal: null,
+          draftBox: null,
+          boxStart: null,
+          plan: null,
+          returnPlan: null,
+          hover: null
+        }
       };
 
       function wsUrl(path) {
@@ -670,11 +1072,19 @@
       }
 
       function connectStream() {
-        state.stream = new WebSocket(wsUrl("/ws/stream"));
+        const params = new URLSearchParams({
+          video: state.streamVideo ? "1" : "0",
+          map: state.streamMap ? "1" : "0"
+        });
+        state.stream = new WebSocket(wsUrl(`/ws/stream?${params.toString()}`));
         state.stream.addEventListener("open", () => {
-          document.getElementById("stream-status").textContent = "stream connected";
+          document.getElementById("stream-status").textContent = streamStatusText();
         });
         state.stream.addEventListener("close", () => {
+          if (state.streamReconnectRequested) {
+            state.streamReconnectRequested = false;
+            return;
+          }
           document.getElementById("stream-status").textContent = "stream reconnecting";
           setPill("vision-pill", "vision disconnected", "danger");
           setTimeout(connectStream, 1000);
@@ -688,16 +1098,34 @@
             map.src = payload.image;
             document.getElementById("map-seq").textContent = `seq ${payload.sequence}`;
             updateProjection(payload.projection);
-          } else if (payload.type === "telemetry") {
-            updateVision(payload.vision, payload.imu);
-            updateDrive(payload.drive);
-            updateSurvey(payload.survey);
-          }
-        });
+          } else if (payload.type === "stream_config") {
+            state.streamVideo = Boolean(payload.video);
+            state.streamMap = Boolean(payload.map);
+            syncStreamToggles();
+            document.getElementById("stream-status").textContent = streamStatusText();
+	        } else if (payload.type === "telemetry") {
+	          updateVision(payload.vision, payload.imu);
+	          updateDrive(payload.drive);
+	          updateLivePose(payload.pose);
+	          updateSurvey(payload.survey);
+	          updateNavigationStatus(payload.navigation);
+	          updateNavigationPreflight(payload.navigation_preflight);
+	          updateVslamHealth(payload.live_isaac_vslam);
+	          updateVslamDiagnostics(payload.vslam_diagnostics);
+	        }
+	      });
+	    }
+
+      function updateLivePose(pose) {
+        if (!pose) return;
+        state.livePose = pose;
+        updateEditorInfo();
+        if (state.activeTab === "editor") drawMapEditor();
       }
 
       function updateProjection(proj) {
         if (!proj) return;
+        state.projection = proj;
         document.getElementById("nearest").textContent = proj.nearest_obstacle_m == null ? "n/a" : `${proj.nearest_obstacle_m.toFixed(2)} m`;
         document.getElementById("occupied").textContent = String(proj.occupied_cells);
         document.getElementById("depth-valid").textContent = String(proj.valid_depth_pixels);
@@ -712,6 +1140,19 @@
           notice.textContent = "Local map only. Record a slow closed-loop survey to build the full-floor map offline.";
           notice.className = "notice";
         }
+        updateEditorInfo();
+      }
+
+      function updateVslamHealth(health) {
+        if (!health) return;
+        state.vslamHealth = health;
+        updateEditorInfo();
+      }
+
+      function updateVslamDiagnostics(diagnostics) {
+        if (!diagnostics) return;
+        state.vslamDiagnostics = diagnostics;
+        updateEditorInfo();
       }
 
       function updateVision(vision, imu) {
@@ -744,21 +1185,26 @@
         state.activeTab = name;
         const main = document.getElementById("main");
         main.classList.toggle("maps-mode", name === "maps");
+        main.classList.toggle("editor-mode", name === "editor");
         document.getElementById("tab-teleop").classList.toggle("active", name === "teleop");
         document.getElementById("tab-maps").classList.toggle("active", name === "maps");
+        document.getElementById("tab-editor").classList.toggle("active", name === "editor");
         if (name === "maps") loadMaps();
+        if (name === "editor") loadMapEditor();
       }
 
       async function loadMaps() {
         const grid = document.getElementById("maps-grid");
         grid.innerHTML = "<div class=\"notice\">Loading maps...</div>";
         try {
-          const [response, canonicalResponse] = await Promise.all([
+          const [response, canonicalResponse, annotationResponse] = await Promise.all([
             fetch("/api/maps", { cache: "no-store" }),
-            fetch("/api/canonical-map", { cache: "no-store" })
+            fetch("/api/canonical-map", { cache: "no-store" }),
+            fetch("/api/canonical-map/annotations", { cache: "no-store" })
           ]);
           const payload = await response.json();
           const canonical = await canonicalResponse.json();
+          state.annotations = annotationResponse.ok ? await annotationResponse.json() : { format: "sn15_map_annotations_v1", zones: [], goals: [] };
           updateCanonicalSummary(canonical);
           const currentSurvey = canonical && canonical.available ? canonical.metadata.source_survey : "";
           const maps = payload.maps || [];
@@ -815,9 +1261,23 @@
           return;
         }
         const meta = payload.metadata;
+        state.canonical = payload;
         const src = `${payload.image_url}?t=${Date.now()}`;
         el.innerHTML = `
-          <img id="current-map-preview" src="${src}" alt="Current canonical map" />
+          <div class="map-planner">
+            <div class="map-canvas-wrap">
+              <img id="current-map-preview" src="${src}" alt="Current canonical map" />
+              <canvas id="planner-canvas" aria-label="Navigation path preview"></canvas>
+            </div>
+            <div class="planner-actions">
+              <button data-plan-mode="start" class="active">Set Start</button>
+              <button data-plan-mode="goal">Set Goal</button>
+              <button id="btn-plan-preview">Preview Path</button>
+              <button id="btn-add-goal">Save Goal</button>
+              <button id="btn-add-keepout">Keepout Box</button>
+              <button id="btn-clear-plan">Clear</button>
+            </div>
+          </div>
           <div>
             <div class="current-map-title"><strong>Current Navigation Map</strong><span class="badge">USED BY NAVIGATION</span></div>
             <p class="current-map-note">This is the active canonical map. The generated maps below are candidates until you press Set Current.</p>
@@ -828,6 +1288,11 @@
               <div class="metric"><span>Rotation</span><strong>${meta.alignment.rotation_deg.toFixed(1)} deg</strong></div>
               <div class="metric"><span>Scale</span><strong>${meta.alignment.scale.toFixed(2)}</strong></div>
               <div class="metric"><span>Origin</span><strong>${meta.origin_x_m.toFixed(2)}, ${meta.origin_y_m.toFixed(2)}</strong></div>
+              <div class="metric"><span>Keepout zones</span><strong id="keepout-count">${(state.annotations.zones || []).filter((z) => z.zone_type === "keepout").length}</strong></div>
+              <div class="metric"><span>Goals</span><strong id="goal-count">${(state.annotations.goals || []).length}</strong></div>
+              <div class="metric"><span>Start</span><strong id="planner-start">click map</strong></div>
+              <div class="metric"><span>Goal</span><strong id="planner-goal">click map</strong></div>
+              <div class="metric"><span>Path</span><strong id="planner-path">n/a</strong></div>
             </div>
             <div class="survey-actions">
               <button id="open-current-map">Open Full Map</button>
@@ -837,7 +1302,7 @@
         `;
         el.className = "current-map-panel";
         document.getElementById("open-current-map").addEventListener("click", () => openMapModal("Current canonical map", src));
-        document.getElementById("current-map-preview").addEventListener("click", () => openMapModal("Current canonical map", src));
+        setupPlannerCanvas();
       }
 
       async function exportCanonicalMap(button) {
@@ -861,6 +1326,1060 @@
           button.textContent = "Set Current";
           alert(`Failed to set canonical map: ${error}`);
         }
+      }
+
+      function setupPlannerCanvas() {
+        const canvas = document.getElementById("planner-canvas");
+        const image = document.getElementById("current-map-preview");
+        if (!canvas || !image || !state.canonical || !state.canonical.available) return;
+        const resize = () => {
+          const rect = canvas.getBoundingClientRect();
+          canvas.width = Math.max(1, Math.round(rect.width * window.devicePixelRatio));
+          canvas.height = Math.max(1, Math.round(rect.height * window.devicePixelRatio));
+          drawPlannerOverlay();
+        };
+        image.addEventListener("load", resize, { once: true });
+        window.addEventListener("resize", resize, { passive: true });
+        resize();
+        canvas.addEventListener("click", (event) => {
+          const point = canvasEventToMapPixel(canvas, event);
+          if (!point) return;
+          if (state.plannerMode === "goal") state.plannerGoal = point;
+          else state.plannerStart = point;
+          state.plan = null;
+          updatePlannerLabels();
+          drawPlannerOverlay();
+        });
+        for (const button of document.querySelectorAll("button[data-plan-mode]")) {
+          button.addEventListener("click", () => {
+            state.plannerMode = button.dataset.planMode;
+            for (const candidate of document.querySelectorAll("button[data-plan-mode]")) {
+              candidate.classList.toggle("active", candidate === button);
+            }
+          });
+        }
+        document.getElementById("btn-plan-preview").addEventListener("click", previewPath);
+        document.getElementById("btn-add-goal").addEventListener("click", saveClickedGoal);
+        document.getElementById("btn-add-keepout").addEventListener("click", saveKeepoutBox);
+        document.getElementById("btn-clear-plan").addEventListener("click", () => {
+          state.plannerStart = null;
+          state.plannerGoal = null;
+          state.plan = null;
+          updatePlannerLabels();
+          drawPlannerOverlay();
+        });
+        updatePlannerLabels();
+      }
+
+      function canvasEventToMapPixel(canvas, event) {
+        const meta = state.canonical.metadata;
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(rect.width / meta.width_px, rect.height / meta.height_px);
+        const drawWidth = meta.width_px * scale;
+        const drawHeight = meta.height_px * scale;
+        const offsetX = (rect.width - drawWidth) / 2;
+        const offsetY = (rect.height - drawHeight) / 2;
+        const x = (event.clientX - rect.left - offsetX) / scale;
+        const y = (event.clientY - rect.top - offsetY) / scale;
+        if (x < 0 || y < 0 || x >= meta.width_px || y >= meta.height_px) return null;
+        return { pixel_x: x, pixel_y: y };
+      }
+
+      function mapPixelToCanvas(point) {
+        const canvas = document.getElementById("planner-canvas");
+        const meta = state.canonical.metadata;
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(rect.width / meta.width_px, rect.height / meta.height_px);
+        const drawWidth = meta.width_px * scale;
+        const drawHeight = meta.height_px * scale;
+        return {
+          x: (rect.width - drawWidth) / 2 + point.x * scale,
+          y: (rect.height - drawHeight) / 2 + point.y * scale
+        };
+      }
+
+      function drawPlannerOverlay() {
+        const canvas = document.getElementById("planner-canvas");
+        if (!canvas || !state.canonical) return;
+        const ctx = canvas.getContext("2d");
+        const scale = window.devicePixelRatio || 1;
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        const rect = canvas.getBoundingClientRect();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        drawZones(ctx);
+        if (state.plan && state.plan.path_pixels && state.plan.path_pixels.length > 1) {
+          ctx.strokeStyle = "#4da3ff";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          for (const [index, point] of state.plan.path_pixels.entries()) {
+            const p = mapPixelToCanvas(point);
+            if (index === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.stroke();
+        }
+        drawMarker(ctx, state.plannerStart, "#37b26c", "S");
+        drawMarker(ctx, state.plannerGoal, "#e1a43b", "G");
+      }
+
+      function drawZones(ctx) {
+        for (const zone of state.annotations.zones || []) {
+          const points = zone.points || [];
+          if (points.length < 3) continue;
+          ctx.beginPath();
+          for (const [index, point] of points.entries()) {
+            const pixel = worldToMapPixel(point);
+            const canvasPoint = mapPixelToCanvas(pixel);
+            if (index === 0) ctx.moveTo(canvasPoint.x, canvasPoint.y);
+            else ctx.lineTo(canvasPoint.x, canvasPoint.y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = zone.zone_type === "slow" ? "rgba(225,164,59,0.25)" : "rgba(217,75,75,0.34)";
+          ctx.strokeStyle = zone.zone_type === "slow" ? "#e1a43b" : "#d94b4b";
+          ctx.lineWidth = 2;
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      function drawMarker(ctx, point, color, label) {
+        if (!point) return;
+        const p = mapPixelToCanvas({ x: point.pixel_x, y: point.pixel_y });
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#06140c";
+        ctx.font = "700 11px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, p.x, p.y + 0.5);
+      }
+
+      function worldToMapPixel(point) {
+        const meta = state.canonical.metadata;
+        return {
+          x: (point.x_m - meta.origin_x_m) / meta.resolution_m,
+          y: meta.height_px - ((point.y_m - meta.origin_y_m) / meta.resolution_m)
+        };
+      }
+
+      function pixelToWorldPayload(point) {
+        return { pixel_x: point.pixel_x, pixel_y: point.pixel_y };
+      }
+
+      function updatePlannerLabels() {
+        const startEl = document.getElementById("planner-start");
+        const goalEl = document.getElementById("planner-goal");
+        const pathEl = document.getElementById("planner-path");
+        if (startEl) startEl.textContent = state.plannerStart ? `${state.plannerStart.pixel_x.toFixed(0)}, ${state.plannerStart.pixel_y.toFixed(0)} px` : "click map";
+        if (goalEl) goalEl.textContent = state.plannerGoal ? `${state.plannerGoal.pixel_x.toFixed(0)}, ${state.plannerGoal.pixel_y.toFixed(0)} px` : "click map";
+        if (pathEl) pathEl.textContent = state.plan ? `${state.plan.distance_m.toFixed(2)} m, ${state.plan.path.length} points` : "n/a";
+      }
+
+      async function previewPath() {
+        if (!state.plannerStart || !state.plannerGoal) {
+          alert("Set both start and goal on the current map first.");
+          return;
+        }
+        const response = await fetch("/api/canonical-map/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            start: pixelToWorldPayload(state.plannerStart),
+            goal: pixelToWorldPayload(state.plannerGoal),
+            robot_radius_m: 0.40,
+            snap_radius_m: 0.75
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          alert(`Path preview failed: ${payload.error || response.statusText}`);
+          return;
+        }
+        state.plan = payload;
+        if (payload.path_pixels && payload.path_pixels.length > 0) {
+          const first = payload.path_pixels[0];
+          const last = payload.path_pixels[payload.path_pixels.length - 1];
+          state.plannerStart = { pixel_x: first.x, pixel_y: first.y };
+          state.plannerGoal = { pixel_x: last.x, pixel_y: last.y };
+        }
+        updatePlannerLabels();
+        drawPlannerOverlay();
+        if (payload.warnings && payload.warnings.length) {
+          document.getElementById("planner-path").textContent += ` (${payload.warnings.join("; ")})`;
+        }
+      }
+
+      async function saveClickedGoal() {
+        if (!state.plannerGoal) {
+          alert("Set a goal point first.");
+          return;
+        }
+        const label = prompt("Goal label", `goal_${(state.annotations.goals || []).length + 1}`);
+        if (!label) return;
+        const meta = state.canonical.metadata;
+        const goal = {
+          id: label.toLowerCase().replace(/[^a-z0-9_]+/g, "_"),
+          label,
+          pose: pixelToWorld(meta, state.plannerGoal),
+          yaw_deg: 0
+        };
+        state.annotations.goals = [...(state.annotations.goals || []), goal];
+        await saveAnnotations();
+      }
+
+      async function saveKeepoutBox() {
+        if (!state.plannerStart || !state.plannerGoal) {
+          alert("Set start and goal as opposite corners of the keepout box first.");
+          return;
+        }
+        const label = prompt("Keepout label", `keepout_${(state.annotations.zones || []).length + 1}`);
+        if (!label) return;
+        const meta = state.canonical.metadata;
+        const a = state.plannerStart;
+        const b = state.plannerGoal;
+        const corners = [
+          { pixel_x: Math.min(a.pixel_x, b.pixel_x), pixel_y: Math.min(a.pixel_y, b.pixel_y) },
+          { pixel_x: Math.max(a.pixel_x, b.pixel_x), pixel_y: Math.min(a.pixel_y, b.pixel_y) },
+          { pixel_x: Math.max(a.pixel_x, b.pixel_x), pixel_y: Math.max(a.pixel_y, b.pixel_y) },
+          { pixel_x: Math.min(a.pixel_x, b.pixel_x), pixel_y: Math.max(a.pixel_y, b.pixel_y) }
+        ];
+        state.annotations.zones = [...(state.annotations.zones || []), {
+          id: label.toLowerCase().replace(/[^a-z0-9_]+/g, "_"),
+          label,
+          zone_type: "keepout",
+          points: corners.map((point) => pixelToWorld(meta, point))
+        }];
+        await saveAnnotations();
+      }
+
+      function pixelToWorld(meta, point) {
+        return {
+          x_m: meta.origin_x_m + (point.pixel_x + 0.5) * meta.resolution_m,
+          y_m: meta.origin_y_m + (meta.height_px - point.pixel_y - 0.5) * meta.resolution_m
+        };
+      }
+
+      async function saveAnnotations() {
+        const response = await fetch("/api/canonical-map/annotations", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(state.annotations)
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          alert(`Failed to save annotations: ${payload.error || response.statusText}`);
+          return;
+        }
+        state.annotations = payload;
+        state.plan = null;
+        updateCanonicalSummary(state.canonical);
+        }
+
+      async function loadMapEditor() {
+        const status = document.getElementById("editor-map-status");
+        status.textContent = "loading";
+        status.className = "pill warn";
+        try {
+          const [canonicalResponse, annotationResponse, poseResponse] = await Promise.all([
+            fetch("/api/canonical-map", { cache: "no-store" }),
+            fetch("/api/canonical-map/annotations", { cache: "no-store" }),
+            fetch("/api/live-pose", { cache: "no-store" })
+          ]);
+          const canonical = await canonicalResponse.json();
+          state.annotations = annotationResponse.ok ? await annotationResponse.json() : { format: "sn15_map_annotations_v1", zones: [], goals: [] };
+          state.livePose = poseResponse.ok ? await poseResponse.json() : { available: false };
+          state.canonical = canonical;
+          if (!canonical.available) {
+            status.textContent = "no current map";
+            status.className = "pill danger";
+            return;
+          }
+          await loadEditorImage(`${canonical.image_url}?t=${Date.now()}`);
+          status.textContent = canonical.metadata.source_survey || "current map";
+          status.className = "pill ok";
+          await nextFrame();
+          resizeMapEditorCanvas();
+          editorFitMap();
+          await loadSuggestedEditorPlan();
+          updateEditorInfo();
+        } catch (error) {
+          status.textContent = "load failed";
+          status.className = "pill danger";
+          document.getElementById("editor-save-state").textContent = String(error);
+        }
+      }
+
+      async function loadSuggestedEditorPlan() {
+        const response = await fetch("/api/canonical-map/suggested-plan", { cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok) {
+          document.getElementById("editor-path").textContent = payload.error || "no valid suggestion";
+          return;
+        }
+        state.editor.plan = payload;
+        if (payload.path_pixels && payload.path_pixels.length > 0) {
+          const first = payload.path_pixels[0];
+          const last = payload.path_pixels[payload.path_pixels.length - 1];
+          state.editor.start = { pixel_x: first.x, pixel_y: first.y };
+          state.editor.goal = { pixel_x: last.x, pixel_y: last.y };
+        }
+        drawMapEditor();
+      }
+
+      function loadEditorImage(src) {
+        return new Promise((resolve, reject) => {
+          const image = new Image();
+          image.addEventListener("load", () => {
+            state.editor.image = image;
+            resolve();
+          }, { once: true });
+          image.addEventListener("error", reject, { once: true });
+          image.src = src;
+        });
+      }
+
+      function streamStatusText() {
+        if (state.streamVideo && state.streamMap) return "stream connected: video + map";
+        if (state.streamVideo) return "stream connected: video";
+        if (state.streamMap) return "stream connected: map";
+        return "stream connected: telemetry only";
+      }
+
+      function syncStreamToggles() {
+        document.getElementById("stream-video-enabled").checked = state.streamVideo;
+        document.getElementById("stream-map-enabled").checked = state.streamMap;
+        if (!state.streamVideo) document.getElementById("video-seq").textContent = "off";
+        if (!state.streamMap) document.getElementById("map-seq").textContent = "off";
+      }
+
+      function reconnectStream() {
+        if (state.stream) {
+          state.streamReconnectRequested = true;
+          state.stream.close();
+        }
+        connectStream();
+      }
+
+      function setupMapEditor() {
+        const canvas = document.getElementById("map-editor-canvas");
+        window.addEventListener("resize", () => {
+          resizeMapEditorCanvas();
+          drawMapEditor();
+        }, { passive: true });
+        resizeMapEditorCanvas();
+        canvas.addEventListener("wheel", (event) => {
+          event.preventDefault();
+          editorZoomAt(event.offsetX, event.offsetY, event.deltaY < 0 ? 1.16 : 0.86);
+        }, { passive: false });
+        canvas.addEventListener("pointerdown", editorPointerDown);
+        canvas.addEventListener("pointermove", editorPointerMove);
+        canvas.addEventListener("pointerup", editorPointerUp);
+        canvas.addEventListener("pointercancel", editorPointerUp);
+        canvas.addEventListener("pointerleave", editorPointerLeave);
+        for (const button of document.querySelectorAll("button[data-editor-mode]")) {
+          button.addEventListener("click", () => setEditorMode(button.dataset.editorMode));
+        }
+        document.getElementById("editor-zoom-in").addEventListener("click", () => editorZoomCenter(1.25));
+        document.getElementById("editor-zoom-out").addEventListener("click", () => editorZoomCenter(0.8));
+        document.getElementById("editor-fit").addEventListener("click", editorFitMap);
+        document.getElementById("editor-preview").addEventListener("click", editorPreviewPath);
+        document.getElementById("editor-save-goal").addEventListener("click", editorSaveGoal);
+        document.getElementById("editor-save-keepout").addEventListener("click", editorSaveKeepout);
+        document.getElementById("editor-set-robot").addEventListener("click", editorSetRobotPose);
+        document.getElementById("editor-clear-selection").addEventListener("click", () => {
+          state.editor.start = null;
+          state.editor.goal = null;
+          state.editor.draftBox = null;
+          state.editor.boxStart = null;
+          state.editor.plan = null;
+          state.editor.returnPlan = null;
+          updateEditorInfo();
+          drawMapEditor();
+        });
+        document.getElementById("editor-refresh").addEventListener("click", loadMapEditor);
+        document.getElementById("editor-navigate").addEventListener("click", editorNavigateRoundTrip);
+        document.getElementById("editor-nav-pause").addEventListener("click", () => editorNavigationControl("pause"));
+        document.getElementById("editor-nav-resume").addEventListener("click", () => editorNavigationControl("resume"));
+        document.getElementById("editor-nav-estop").addEventListener("click", () => editorNavigationControl("emergency-stop"));
+        document.getElementById("editor-open-image").addEventListener("click", () => {
+          if (state.canonical && state.canonical.available) window.open("/api/canonical-map/image", "_blank", "noopener");
+        });
+      }
+
+      function nextFrame() {
+        return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      }
+
+      function resizeMapEditorCanvas() {
+        const canvas = document.getElementById("map-editor-canvas");
+        if (!canvas) return false;
+        const rect = canvas.getBoundingClientRect();
+        const width = Math.max(1, Math.round(rect.width));
+        const height = Math.max(1, Math.round(rect.height));
+        const ratio = window.devicePixelRatio || 1;
+        const backingWidth = Math.max(1, Math.round(width * ratio));
+        const backingHeight = Math.max(1, Math.round(height * ratio));
+        const changed = canvas.width !== backingWidth || canvas.height !== backingHeight;
+        canvas.width = backingWidth;
+        canvas.height = backingHeight;
+        return changed;
+      }
+
+      function setEditorMode(mode) {
+        state.editor.mode = mode;
+        for (const button of document.querySelectorAll("button[data-editor-mode]")) {
+          button.classList.toggle("active", button.dataset.editorMode === mode);
+        }
+        document.getElementById("editor-mode-label").textContent =
+          mode === "pan" ? "Pan" : mode === "start" ? "Set Start" : mode === "goal" ? "Set Goal" : "Draw Keepout";
+      }
+
+      function editorPointerDown(event) {
+        const canvas = event.currentTarget;
+        canvas.setPointerCapture(event.pointerId);
+        state.editor.pointerId = event.pointerId;
+        state.editor.dragging = true;
+        state.editor.lastX = event.offsetX;
+        state.editor.lastY = event.offsetY;
+        if (state.editor.mode === "keepout") {
+          const point = editorCanvasToMap(event.offsetX, event.offsetY);
+          state.editor.dragKind = point ? "box" : "pan";
+          if (point) {
+            state.editor.boxStart = point;
+            state.editor.draftBox = { a: point, b: point };
+          }
+        } else if (state.editor.mode === "start" || state.editor.mode === "goal") {
+          const point = editorCanvasToMap(event.offsetX, event.offsetY);
+          if (point) {
+            if (state.editor.mode === "start") state.editor.start = point;
+            else state.editor.goal = point;
+            state.editor.plan = null;
+            updateEditorInfo();
+            drawMapEditor();
+          }
+          state.editor.dragKind = "none";
+        } else {
+          state.editor.dragKind = "pan";
+        }
+      }
+
+      function editorPointerMove(event) {
+        state.editor.hover = editorCanvasToMap(event.offsetX, event.offsetY);
+        if (!state.editor.dragging || state.editor.pointerId !== event.pointerId) {
+          updateEditorInfo();
+          drawMapEditor();
+          return;
+        }
+        if (state.editor.dragKind === "pan") {
+          state.editor.offsetX += event.offsetX - state.editor.lastX;
+          state.editor.offsetY += event.offsetY - state.editor.lastY;
+          state.editor.lastX = event.offsetX;
+          state.editor.lastY = event.offsetY;
+        } else if (state.editor.dragKind === "box" && state.editor.boxStart) {
+          const point = editorCanvasToMap(event.offsetX, event.offsetY);
+          if (point) state.editor.draftBox = { a: state.editor.boxStart, b: point };
+        }
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      function editorPointerLeave() {
+        state.editor.hover = null;
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      function editorPointerUp(event) {
+        if (state.editor.pointerId !== event.pointerId) return;
+        state.editor.dragging = false;
+        state.editor.pointerId = null;
+        state.editor.dragKind = "pan";
+      }
+
+      function editorZoomCenter(factor) {
+        const canvas = document.getElementById("map-editor-canvas");
+        const rect = canvas.getBoundingClientRect();
+        editorZoomAt(rect.width / 2, rect.height / 2, factor);
+      }
+
+      function editorZoomAt(x, y, factor) {
+        const oldScale = state.editor.scale;
+        const nextScale = Math.max(state.editor.minScale, Math.min(state.editor.maxScale, oldScale * factor));
+        const mapX = (x - state.editor.offsetX) / oldScale;
+        const mapY = (y - state.editor.offsetY) / oldScale;
+        state.editor.scale = nextScale;
+        state.editor.offsetX = x - mapX * nextScale;
+        state.editor.offsetY = y - mapY * nextScale;
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      function editorFitMap() {
+        const image = state.editor.image;
+        const canvas = document.getElementById("map-editor-canvas");
+        if (!image || !canvas) return;
+        resizeMapEditorCanvas();
+        const rect = canvas.getBoundingClientRect();
+        const imageWidth = editorImageWidth();
+        const imageHeight = editorImageHeight();
+        if (rect.width < 10 || rect.height < 10 || imageWidth <= 0 || imageHeight <= 0) {
+          requestAnimationFrame(editorFitMap);
+          return;
+        }
+        const scale = Math.min(rect.width / imageWidth, rect.height / imageHeight) * 0.94;
+        state.editor.scale = Math.max(state.editor.minScale, scale);
+        state.editor.offsetX = (rect.width - imageWidth * state.editor.scale) / 2;
+        state.editor.offsetY = (rect.height - imageHeight * state.editor.scale) / 2;
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      function editorImageWidth() {
+        return state.editor.image ? (state.editor.image.naturalWidth || state.editor.image.width || state.canonical.metadata.width_px) : 0;
+      }
+
+      function editorImageHeight() {
+        return state.editor.image ? (state.editor.image.naturalHeight || state.editor.image.height || state.canonical.metadata.height_px) : 0;
+      }
+
+      function editorCanvasToMap(x, y) {
+        if (!state.canonical || !state.canonical.available) return null;
+        const meta = state.canonical.metadata;
+        const pixelX = (x - state.editor.offsetX) / state.editor.scale;
+        const pixelY = (y - state.editor.offsetY) / state.editor.scale;
+        if (pixelX < 0 || pixelY < 0 || pixelX >= meta.width_px || pixelY >= meta.height_px) return null;
+        return { pixel_x: pixelX, pixel_y: pixelY };
+      }
+
+      function editorMapToCanvas(point) {
+        return {
+          x: state.editor.offsetX + point.pixel_x * state.editor.scale,
+          y: state.editor.offsetY + point.pixel_y * state.editor.scale
+        };
+      }
+
+      function drawMapEditor() {
+        const canvas = document.getElementById("map-editor-canvas");
+        if (!canvas) return;
+        resizeMapEditorCanvas();
+        const ctx = canvas.getContext("2d");
+        const ratio = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.fillStyle = "#05080a";
+        ctx.fillRect(0, 0, rect.width, rect.height);
+        if (rect.width < 10 || rect.height < 10) return;
+        if (!state.editor.image) {
+          ctx.fillStyle = "#aab5bd";
+          ctx.font = "16px system-ui";
+          ctx.fillText("No current map loaded", 20, 32);
+          return;
+        }
+        const imageWidth = editorImageWidth();
+        const imageHeight = editorImageHeight();
+        if (imageWidth <= 0 || imageHeight <= 0 || !Number.isFinite(state.editor.scale)) {
+          ctx.fillStyle = "#ffdada";
+          ctx.font = "16px system-ui";
+          ctx.fillText("Map image is loaded but has invalid dimensions", 20, 32);
+          return;
+        }
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = "#e7ecef";
+        ctx.fillRect(
+          state.editor.offsetX - 8,
+          state.editor.offsetY - 8,
+          imageWidth * state.editor.scale + 16,
+          imageHeight * state.editor.scale + 16
+        );
+        ctx.drawImage(
+          state.editor.image,
+          state.editor.offsetX,
+          state.editor.offsetY,
+          imageWidth * state.editor.scale,
+          imageHeight * state.editor.scale
+        );
+        drawEditorGrid(ctx, imageWidth, imageHeight);
+        drawEditorZones(ctx);
+        drawSavedGoalLabels(ctx);
+        drawEditorPlan(ctx);
+        drawEditorBox(ctx);
+        drawEditorMarker(ctx, state.editor.start, "#37b26c", "S");
+        drawEditorMarker(ctx, state.editor.goal, "#e1a43b", "G");
+        drawRobotPose(ctx);
+        drawEditorScaleAndAxes(ctx, rect);
+        drawEditorHover(ctx);
+      }
+
+      function drawEditorGrid(ctx, imageWidth, imageHeight) {
+        if (!state.canonical || !state.canonical.metadata) return;
+        const meta = state.canonical.metadata;
+        const pixelsPerMeter = 1 / meta.resolution_m;
+        const gridMeters = state.editor.scale * pixelsPerMeter > 80 ? 1 : 2;
+        const stepPx = pixelsPerMeter * gridMeters;
+        const left = state.editor.offsetX;
+        const top = state.editor.offsetY;
+        const right = left + imageWidth * state.editor.scale;
+        const bottom = top + imageHeight * state.editor.scale;
+        ctx.save();
+        ctx.strokeStyle = "rgba(8, 22, 33, 0.28)";
+        ctx.lineWidth = 1;
+        for (let px = 0; px <= imageWidth; px += stepPx) {
+          const x = left + px * state.editor.scale;
+          ctx.beginPath();
+          ctx.moveTo(x, top);
+          ctx.lineTo(x, bottom);
+          ctx.stroke();
+        }
+        for (let py = 0; py <= imageHeight; py += stepPx) {
+          const y = top + py * state.editor.scale;
+          ctx.beginPath();
+          ctx.moveTo(left, y);
+          ctx.lineTo(right, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawEditorScaleAndAxes(ctx, rect) {
+        if (!state.canonical || !state.canonical.metadata) return;
+        const meta = state.canonical.metadata;
+        const scaleBarM = 1.0;
+        const scaleBarPx = scaleBarM / meta.resolution_m * state.editor.scale;
+        const x = 18;
+        const y = rect.height - 28;
+        ctx.save();
+        ctx.strokeStyle = "#eef3f5";
+        ctx.fillStyle = "#eef3f5";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + scaleBarPx, y);
+        ctx.stroke();
+        ctx.font = "700 12px system-ui";
+        ctx.fillText("1 m", x, y - 8);
+        ctx.translate(rect.width - 54, 54);
+        ctx.strokeStyle = "#38d6c8";
+        ctx.fillStyle = "#38d6c8";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 22);
+        ctx.lineTo(0, -22);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, -30);
+        ctx.lineTo(-7, -17);
+        ctx.lineTo(7, -17);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = "800 13px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("N", 0, -38);
+        ctx.restore();
+      }
+
+      function drawSavedGoalLabels(ctx) {
+        for (const goal of state.annotations.goals || []) {
+          if (!goal.pose) continue;
+          const p = editorMapToCanvas(worldToEditorPixel(goal.pose));
+          ctx.fillStyle = "rgba(8, 18, 26, 0.82)";
+          ctx.strokeStyle = "#e1a43b";
+          ctx.lineWidth = 1.5;
+          const label = goal.label || goal.id || "goal";
+          const width = Math.min(170, Math.max(54, label.length * 7 + 18));
+          ctx.fillRect(p.x + 12, p.y - 24, width, 24);
+          ctx.strokeRect(p.x + 12, p.y - 24, width, 24);
+          ctx.fillStyle = "#f5d48f";
+          ctx.font = "700 12px system-ui";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, p.x + 20, p.y - 12, width - 12);
+        }
+      }
+
+      function drawEditorHover(ctx) {
+        if (!state.editor.hover) return;
+        const p = editorMapToCanvas(state.editor.hover);
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,0.35)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p.x - 10, p.y);
+        ctx.lineTo(p.x + 10, p.y);
+        ctx.moveTo(p.x, p.y - 10);
+        ctx.lineTo(p.x, p.y + 10);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawEditorZones(ctx) {
+        for (const zone of state.annotations.zones || []) {
+          const points = (zone.points || []).map((point) => editorMapToCanvas(worldToEditorPixel(point)));
+          if (points.length < 3) continue;
+          ctx.beginPath();
+          points.forEach((point, index) => index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y));
+          ctx.closePath();
+          ctx.fillStyle = zone.zone_type === "slow" ? "rgba(225,164,59,0.25)" : "rgba(217,75,75,0.38)";
+          ctx.strokeStyle = zone.zone_type === "slow" ? "#e1a43b" : "#d94b4b";
+          ctx.lineWidth = 2;
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      function drawEditorPlan(ctx) {
+        const points = state.editor.plan && state.editor.plan.path_pixels ? state.editor.plan.path_pixels : [];
+        drawEditorPath(ctx, points, "#4da3ff", 5);
+        const returnPoints = state.editor.returnPlan && state.editor.returnPlan.path_pixels ? state.editor.returnPlan.path_pixels : [];
+        drawEditorPath(ctx, returnPoints, "#a781ff", 3);
+      }
+
+      function drawEditorPath(ctx, points, color, width) {
+        if (!points || points.length < 2) return;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        points.forEach((point, index) => {
+          const p = editorMapToCanvas({ pixel_x: point.x, pixel_y: point.y });
+          if (index === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+      }
+
+      function drawEditorBox(ctx) {
+        if (!state.editor.draftBox) return;
+        const a = editorMapToCanvas(state.editor.draftBox.a);
+        const b = editorMapToCanvas(state.editor.draftBox.b);
+        const x = Math.min(a.x, b.x);
+        const y = Math.min(a.y, b.y);
+        const width = Math.abs(a.x - b.x);
+        const height = Math.abs(a.y - b.y);
+        ctx.fillStyle = "rgba(217,75,75,0.28)";
+        ctx.strokeStyle = "#ff7777";
+        ctx.lineWidth = 2;
+        ctx.fillRect(x, y, width, height);
+        ctx.strokeRect(x, y, width, height);
+      }
+
+      function drawEditorMarker(ctx, point, color, label) {
+        if (!point) return;
+        const p = editorMapToCanvas(point);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#06140c";
+        ctx.font = "800 13px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, p.x, p.y + 0.5);
+      }
+
+      function drawRobotPose(ctx) {
+        const pose = state.livePose;
+        if (!pose || !pose.available || pose.x_m == null || pose.y_m == null) return;
+        const p = editorMapToCanvas(worldToEditorPixel({ x_m: pose.x_m, y_m: pose.y_m }));
+        const yaw = pose.yaw_rad || 0;
+        const radius = 15;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-yaw);
+        ctx.fillStyle = pose.stale ? "#e1a43b" : "#38d6c8";
+        ctx.strokeStyle = "#06140c";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(radius + 6, 0);
+        ctx.lineTo(-radius, -radius * 0.72);
+        ctx.lineTo(-radius * 0.55, 0);
+        ctx.lineTo(-radius, radius * 0.72);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = pose.stale ? "rgba(225,164,59,0.75)" : "rgba(56,214,200,0.75)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "rgba(8, 18, 26, 0.86)";
+        ctx.fillRect(p.x + 18, p.y + 10, 92, 24);
+        ctx.strokeStyle = "#38d6c8";
+        ctx.strokeRect(p.x + 18, p.y + 10, 92, 24);
+        ctx.fillStyle = "#c7fff8";
+        ctx.font = "800 12px system-ui";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText("ROBOT", p.x + 26, p.y + 22);
+      }
+
+      function worldToEditorPixel(point) {
+        const meta = state.canonical.metadata;
+        return {
+          pixel_x: (point.x_m - meta.origin_x_m) / meta.resolution_m,
+          pixel_y: meta.height_px - ((point.y_m - meta.origin_y_m) / meta.resolution_m)
+        };
+      }
+
+      function editorPixelToWorld(point) {
+        return pixelToWorld(state.canonical.metadata, point);
+      }
+
+      async function editorPreviewPath() {
+        if (!state.editor.start || !state.editor.goal) {
+          alert("Set both a start and goal point first.");
+          return;
+        }
+        const response = await fetch("/api/canonical-map/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            start: pixelToWorldPayload(state.editor.start),
+            goal: pixelToWorldPayload(state.editor.goal),
+            robot_radius_m: 0.40,
+            snap_radius_m: 0.75
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          alert(`Path preview failed: ${payload.error || response.statusText}`);
+          return;
+        }
+        state.editor.plan = payload;
+        if (payload.path_pixels && payload.path_pixels.length > 0) {
+          const first = payload.path_pixels[0];
+          const last = payload.path_pixels[payload.path_pixels.length - 1];
+          state.editor.start = { pixel_x: first.x, pixel_y: first.y };
+          state.editor.goal = { pixel_x: last.x, pixel_y: last.y };
+        }
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      async function editorNavigateRoundTrip() {
+        if (!state.editor.goal) {
+          alert("Set a goal point first.");
+          return;
+        }
+        const homePoint = state.editor.start || (state.livePose && state.livePose.available ? worldToEditorPixel(state.livePose) : null);
+        const body = {
+          goal: pixelToWorldPayload(state.editor.goal),
+          robot_radius_m: 0.40,
+          snap_radius_m: 0.75
+        };
+        if (homePoint) body.home = pixelToWorldPayload(homePoint);
+        document.getElementById("editor-nav-state").textContent = "checking";
+        document.getElementById("editor-nav-message").textContent = "Planning outbound and return route.";
+        const response = await fetch("/api/navigation/round-trip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const payload = await response.json();
+        if (!response.ok && response.status !== 409) {
+          alert(`Navigation request failed: ${payload.error || response.statusText}`);
+          return;
+        }
+        updateNavigationStatus(payload);
+        if (payload.outbound) state.editor.plan = payload.outbound;
+        if (payload.return) state.editor.returnPlan = payload.return;
+        if (payload.outbound && payload.outbound.path_pixels && payload.outbound.path_pixels.length > 0) {
+          const first = payload.outbound.path_pixels[0];
+          const last = payload.outbound.path_pixels[payload.outbound.path_pixels.length - 1];
+          state.editor.start = { pixel_x: first.x, pixel_y: first.y };
+          state.editor.goal = { pixel_x: last.x, pixel_y: last.y };
+        }
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      async function editorNavigationControl(action) {
+        const response = await fetch(`/api/navigation/${action}`, { method: "POST" });
+        const payload = await response.json();
+        if (!response.ok && response.status !== 409) {
+          alert(`Navigation ${action} failed: ${payload.error || response.statusText}`);
+          return;
+        }
+        updateNavigationStatus(payload);
+        if (action === "emergency-stop") {
+          stop("navigation_emergency_stop");
+        }
+      }
+
+      async function editorSaveGoal() {
+        if (!state.editor.goal) {
+          alert("Set a goal point first.");
+          return;
+        }
+        const label = prompt("Goal label", `goal_${(state.annotations.goals || []).length + 1}`);
+        if (!label) return;
+        state.annotations.goals = [...(state.annotations.goals || []), {
+          id: safeId(label),
+          label,
+          pose: editorPixelToWorld(state.editor.goal),
+          yaw_deg: 0
+        }];
+        await saveAnnotationsFromEditor();
+      }
+
+      async function editorSaveKeepout() {
+        if (!state.editor.draftBox) {
+          alert("Draw a keepout box first.");
+          return;
+        }
+        const label = prompt("Keepout label", `keepout_${(state.annotations.zones || []).length + 1}`);
+        if (!label) return;
+        const a = state.editor.draftBox.a;
+        const b = state.editor.draftBox.b;
+        const corners = [
+          { pixel_x: Math.min(a.pixel_x, b.pixel_x), pixel_y: Math.min(a.pixel_y, b.pixel_y) },
+          { pixel_x: Math.max(a.pixel_x, b.pixel_x), pixel_y: Math.min(a.pixel_y, b.pixel_y) },
+          { pixel_x: Math.max(a.pixel_x, b.pixel_x), pixel_y: Math.max(a.pixel_y, b.pixel_y) },
+          { pixel_x: Math.min(a.pixel_x, b.pixel_x), pixel_y: Math.max(a.pixel_y, b.pixel_y) }
+        ];
+        state.annotations.zones = [...(state.annotations.zones || []), {
+          id: safeId(label),
+          label,
+          zone_type: "keepout",
+          points: corners.map(editorPixelToWorld)
+        }];
+        state.editor.draftBox = null;
+        state.editor.boxStart = null;
+        await saveAnnotationsFromEditor();
+      }
+
+      async function editorSetRobotPose() {
+        const point = state.editor.start || state.editor.goal;
+        if (!point) {
+          alert("Set a start point first, then press Set Robot Here.");
+          return;
+        }
+        const response = await fetch("/api/live-pose", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pixel_x: point.pixel_x,
+            pixel_y: point.pixel_y,
+            yaw_rad: 0,
+            source: "manual_estimate"
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          alert(`Failed to set robot pose: ${payload.error || response.statusText}`);
+          return;
+        }
+        state.livePose = payload;
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      async function saveAnnotationsFromEditor() {
+        document.getElementById("editor-save-state").textContent = "saving";
+        const response = await fetch("/api/canonical-map/annotations", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(state.annotations)
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          document.getElementById("editor-save-state").textContent = "failed";
+          alert(`Failed to save annotations: ${payload.error || response.statusText}`);
+          return;
+        }
+        state.annotations = payload;
+        state.editor.plan = null;
+        document.getElementById("editor-save-state").textContent = "saved";
+        updateEditorInfo();
+        drawMapEditor();
+      }
+
+      function updateEditorInfo() {
+        const editor = state.editor;
+        document.getElementById("editor-zoom-label").textContent = `${Math.round(editor.scale * 100)}%`;
+        document.getElementById("editor-start").textContent = editor.start ? `${editor.start.pixel_x.toFixed(0)}, ${editor.start.pixel_y.toFixed(0)} px` : "not set";
+        document.getElementById("editor-goal").textContent = editor.goal ? `${editor.goal.pixel_x.toFixed(0)}, ${editor.goal.pixel_y.toFixed(0)} px` : "not set";
+        document.getElementById("editor-box").textContent = editor.draftBox ? "ready to save" : "not set";
+        const warningText = editor.plan && editor.plan.warnings && editor.plan.warnings.length ? ` (${editor.plan.warnings.join("; ")})` : "";
+        document.getElementById("editor-path").textContent = editor.plan ? `${editor.plan.distance_m.toFixed(2)} m, ${editor.plan.path.length} points${warningText}` : "not previewed";
+        const pose = state.livePose || {};
+        document.getElementById("editor-robot-pose").textContent = pose.available ? `${pose.x_m.toFixed(2)}, ${pose.y_m.toFixed(2)} m` : "not set";
+        document.getElementById("editor-pose-source").textContent = pose.available ? `${pose.source}${pose.stale ? " stale" : ""}` : "n/a";
+        document.getElementById("editor-pose-jump").textContent = pose.available && pose.last_observation_delta_m != null ? `${pose.last_observation_delta_m.toFixed(3)} m` : "n/a";
+        const proj = state.projection || {};
+        document.getElementById("editor-nearest-obstacle").textContent = proj.nearest_obstacle_m == null ? "n/a" : `${proj.nearest_obstacle_m.toFixed(2)} m`;
+        const vslam = state.vslamHealth || {};
+        const stereoRate = vslam.stereo_rate_hz == null ? "n/a" : `${Number(vslam.stereo_rate_hz).toFixed(1)} Hz`;
+        const stereoAge = vslam.stereo_age_s == null ? "" : `, ${Number(vslam.stereo_age_s).toFixed(2)} s age`;
+        document.getElementById("editor-vslam-rate").textContent = `${stereoRate}${stereoAge}`;
+        document.getElementById("editor-vslam-gap").textContent = vslam.max_recent_stereo_interval_s == null ? "n/a" : `${Number(vslam.max_recent_stereo_interval_s).toFixed(2)} s`;
+        const vslamDiag = state.vslamDiagnostics || {};
+        const vslamMetrics = vslamDiag.metrics || {};
+        document.getElementById("editor-vslam-pose-rate").textContent = vslamMetrics.pose_rate_hz == null ? "n/a" : `${Number(vslamMetrics.pose_rate_hz).toFixed(1)} Hz`;
+        document.getElementById("editor-vslam-ready").textContent = vslamDiag.ready == null ? "n/a" : (vslamDiag.ready ? "ready" : "blocked");
+        const hover = editor.hover;
+        const hoverWorld = hover ? editorPixelToWorld(hover) : null;
+        document.getElementById("editor-pointer").textContent = hoverWorld ? `${hoverWorld.x_m.toFixed(2)}, ${hoverWorld.y_m.toFixed(2)} m` : "outside map";
+        updateNavigationStatus(state.navigation);
+        const keepouts = (state.annotations.zones || []).filter((zone) => zone.zone_type === "keepout");
+        const goals = state.annotations.goals || [];
+        document.getElementById("editor-keepout-count").textContent = String(keepouts.length);
+        document.getElementById("editor-goal-count").textContent = String(goals.length);
+        renderEditorList("editor-keepout-list", keepouts, "zone");
+        renderEditorList("editor-goal-list", goals, "goal");
+      }
+
+      function updateNavigationStatus(payload) {
+        if (!payload) return;
+        state.navigation = payload;
+        renderNavigationHealth();
+      }
+
+      function updateNavigationPreflight(payload) {
+        if (!payload) return;
+        state.navigationPreflight = payload;
+        renderNavigationHealth();
+      }
+
+      function renderNavigationHealth() {
+        const payload = state.navigation || {};
+        const stateEl = document.getElementById("editor-nav-state");
+        const messageEl = document.getElementById("editor-nav-message");
+        if (!stateEl || !messageEl) return;
+        const preflight = state.navigationPreflight || {};
+        const failures = (payload.gate_failures && payload.gate_failures.length) ? payload.gate_failures : (preflight.gate_failures || []);
+        const stateText = payload.state || "unknown";
+        stateEl.textContent = failures.length && stateText === "idle" ? "not ready" : stateText;
+        const message = payload.message || "";
+        const baseMessage = failures.length && !message ? "Autonomous navigation is blocked by safety gates" : message;
+        messageEl.textContent = failures.length ? `${baseMessage}: ${failures.join("; ")}` : baseMessage;
+        messageEl.className = failures.length ? "notice warn" : "notice";
+      }
+
+      function renderEditorList(id, items, type) {
+        const el = document.getElementById(id);
+        if (!items.length) {
+          el.innerHTML = "<div class=\"notice\">None saved yet.</div>";
+          return;
+        }
+        el.innerHTML = "";
+        for (const item of items) {
+          const row = document.createElement("div");
+          row.className = "list-item";
+          row.innerHTML = `<span>${item.label}</span><button data-remove="${item.id}">Remove</button>`;
+          row.querySelector("button").addEventListener("click", async () => {
+            if (type === "zone") state.annotations.zones = (state.annotations.zones || []).filter((zone) => zone.id !== item.id);
+            else state.annotations.goals = (state.annotations.goals || []).filter((goal) => goal.id !== item.id);
+            await saveAnnotationsFromEditor();
+          });
+          el.appendChild(row);
+        }
+      }
+
+      function safeId(label) {
+        return label.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || `item_${Date.now()}`;
       }
 
       function openMapModal(title, src) {
@@ -899,6 +2418,7 @@
 
       window.addEventListener("keydown", (event) => {
         if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)) event.preventDefault();
+        if (state.activeTab !== "teleop") return;
         if (event.key === " ") {
           stop("space_stop");
           return;
@@ -911,6 +2431,7 @@
       });
 
       window.addEventListener("keyup", (event) => {
+        if (state.activeTab !== "teleop") return;
         if (event.key.startsWith("Arrow")) {
           state.keys.delete(event.key);
           recomputeCommand();
@@ -939,7 +2460,18 @@
         state.sidebarCollapsed = !state.sidebarCollapsed;
         document.body.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
       });
+      document.getElementById("stream-video-enabled").addEventListener("change", (event) => {
+        state.streamVideo = event.target.checked;
+        syncStreamToggles();
+        reconnectStream();
+      });
+      document.getElementById("stream-map-enabled").addEventListener("change", (event) => {
+        state.streamMap = event.target.checked;
+        syncStreamToggles();
+        reconnectStream();
+      });
       document.getElementById("tab-teleop").addEventListener("click", () => showTab("teleop"));
+      document.getElementById("tab-editor").addEventListener("click", () => showTab("editor"));
       document.getElementById("tab-maps").addEventListener("click", () => showTab("maps"));
       document.getElementById("refresh-maps").addEventListener("click", loadMaps);
       document.getElementById("modal-close").addEventListener("click", closeMapModal);
@@ -952,6 +2484,8 @@
       window.addEventListener("blur", () => stop("window_blur"));
       setInterval(sendCommand, 100);
 
+      setupMapEditor();
+      syncStreamToggles();
       connectControl();
       connectStream();
     </script>

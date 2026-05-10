@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+cd "$(dirname "$0")/.."
+
+mkdir -p data/runs/ros_logs data/runs
+: > data/runs/ros_logs/live_isaac_ros_visual_slam.log
+
+source /opt/ros/humble/setup.bash
+set -u
+export ROS_LOG_DIR="${PWD}/data/runs/ros_logs"
+
+# Do not clear PYTHONPATH here. ROS Humble sets it when sourced above, and the
+# live Isaac VSLAM bridge imports rclpy from that environment.
+exec .venv/bin/python -m sn15_web.teleop_server \
+  --source depthai \
+  --usb-speed super \
+  --host 0.0.0.0 \
+  --port 8080 \
+  --real-drive \
+  --arm-token ARM_SN15_DRIVE \
+  --drive-confirm ROAST_COMPATIBLE_MOTION \
+  --enable-live-isaac-vslam \
+  --vslam-mono-resolution 400p \
+  --enable-autonomous-navigation \
+  --navigation-confirm SN15_AUTONOMOUS_ROUND_TRIP
