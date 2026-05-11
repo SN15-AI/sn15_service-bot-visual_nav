@@ -115,6 +115,46 @@ class RunMapUpdaterTests(TestCase):
             self.assertEqual(report.imu_samples, 2)
             self.assertEqual(report.active_imu_samples, 1)
 
+    def test_can_anchor_restart_run_to_previous_canonical_pose(self) -> None:
+        with TemporaryDirectory() as tmpdir:
+            run_dir = Path(tmpdir) / "run"
+            run_dir.mkdir()
+            _write_jsonl(
+                run_dir / "events.jsonl",
+                [
+                    _odom_event(1.0, 0.0, 0.0, 0.0),
+                    _cmd_vel_event(1.05, 0.05, 0.0),
+                    _drive_bridge_state_event(1.06, 0.05, 0.0),
+                    _imu_event(1.08),
+                    _scan_event(1.1, [1.0, math.inf, 0.8]),
+                    _odom_event(2.0, 1.0, 0.0, 0.0),
+                    _coverage_state_event(2.05, "done", "distance_cap"),
+                ],
+            )
+
+            report = update_map_from_run_events(
+                run_dir,
+                run_dir / "map_update",
+                RunMapUpdateConfig(
+                    resolution_m=0.1,
+                    margin_m=0.2,
+                    max_range_m=1.0,
+                    occupied_threshold=1,
+                    anchor_start_x_m=10.0,
+                    anchor_start_y_m=20.0,
+                    anchor_start_yaw_rad=math.pi / 2.0,
+                ),
+            )
+            evidence = json.loads((run_dir / "map_update" / "run_map_update_report.json").read_text(encoding="utf-8"))
+            bounds = evidence["bounds"]
+
+            self.assertEqual(report.used_scans, 1)
+            self.assertAlmostEqual(report.net_displacement_m, 1.0)
+            self.assertGreater(bounds["min_x_m"], 8.0)
+            self.assertGreater(bounds["min_y_m"], 18.0)
+            self.assertLess(bounds["max_x_m"], 12.0)
+            self.assertLess(bounds["max_y_m"], 22.0)
+
     def test_skips_non_base_link_scans(self) -> None:
         with TemporaryDirectory() as tmpdir:
             run_dir = Path(tmpdir) / "run"

@@ -33,6 +33,9 @@ class RunMapUpdateConfig:
     max_range_m: float = 2.5
     occupied_threshold: int = 2
     free_threshold: int = 1
+    anchor_start_x_m: float | None = None
+    anchor_start_y_m: float | None = None
+    anchor_start_yaw_rad: float | None = None
 
     def validate(self) -> None:
         if self.resolution_m <= 0.0:
@@ -45,6 +48,9 @@ class RunMapUpdateConfig:
             raise ValueError("max_range_m must be positive")
         if self.occupied_threshold <= 0 or self.free_threshold <= 0:
             raise ValueError("thresholds must be positive")
+        anchors = (self.anchor_start_x_m, self.anchor_start_y_m, self.anchor_start_yaw_rad)
+        if any(value is None for value in anchors) and any(value is not None for value in anchors):
+            raise ValueError("anchor_start_x_m, anchor_start_y_m, and anchor_start_yaw_rad must be set together")
 
 
 @dataclass(frozen=True)
@@ -114,6 +120,7 @@ def update_map_from_run_events(
     if not scans:
         raise ValueError("run has no recorded obstacle scans")
 
+    poses = _anchor_poses_to_start(poses, config)
     scans = scans[:: config.scan_stride]
     bounds = _map_bounds(poses, scans, config)
     width = max(32, int(math.ceil((bounds[1] - bounds[0]) / config.resolution_m)))
@@ -401,6 +408,30 @@ def _max_pose_jump(poses: list[Pose2D]) -> float:
     return jump
 
 
+def _anchor_poses_to_start(poses: list[Pose2D], config: RunMapUpdateConfig) -> list[Pose2D]:
+    if config.anchor_start_x_m is None or config.anchor_start_y_m is None or config.anchor_start_yaw_rad is None:
+        return poses
+    if not poses:
+        return poses
+    start = poses[0]
+    yaw_delta = _normalize_angle(float(config.anchor_start_yaw_rad) - start.yaw_rad)
+    cos_yaw = math.cos(yaw_delta)
+    sin_yaw = math.sin(yaw_delta)
+    anchored: list[Pose2D] = []
+    for pose in poses:
+        dx = pose.x_m - start.x_m
+        dy = pose.y_m - start.y_m
+        anchored.append(
+            Pose2D(
+                timestamp_s=pose.timestamp_s,
+                x_m=float(config.anchor_start_x_m) + dx * cos_yaw - dy * sin_yaw,
+                y_m=float(config.anchor_start_y_m) + dx * sin_yaw + dy * cos_yaw,
+                yaw_rad=_normalize_angle(pose.yaw_rad + yaw_delta),
+            )
+        )
+    return anchored
+
+
 def _map_bounds(
     poses: list[Pose2D],
     scans: list[RecordedScan],
@@ -488,13 +519,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--resolution", type=float, default=0.05)
     parser.add_argument("--scan-stride", type=int, default=1)
+    parser.add_argument("--anchor-start-x-m", type=float)
+    parser.add_argument("--anchor-start-y-m", type=float)
+    parser.add_argument("--anchor-start-yaw-rad", type=float)
     args = parser.parse_args(argv)
 
     output = args.output or (args.run_dir / "map_update")
     report = update_map_from_run_events(
         args.run_dir,
         output,
-        RunMapUpdateConfig(resolution_m=args.resolution, scan_stride=args.scan_stride),
+        RunMapUpdateConfig(
+            resolution_m=args.resolution,
+            scan_stride=args.scan_stride,
+            anchor_start_x_m=args.anchor_start_x_m,
+            anchor_start_y_m=args.anchor_start_y_m,
+            anchor_start_yaw_rad=args.anchor_start_yaw_rad,
+        ),
     )
     print(json.dumps(asdict(report), indent=2, sort_keys=True))
     return 0
@@ -517,12 +557,21 @@ def complete_run_map_update_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-imu-samples", type=int, default=10)
     parser.add_argument("--min-active-imu-samples", type=int, default=3)
     parser.add_argument("--max-pose-jump-m", type=float, default=0.50)
+    parser.add_argument("--anchor-start-x-m", type=float)
+    parser.add_argument("--anchor-start-y-m", type=float)
+    parser.add_argument("--anchor-start-yaw-rad", type=float)
     args = parser.parse_args(argv)
 
     result = complete_run_map_update(
         args.run_dir,
         canonical_dir=args.canonical_dir,
-        update_config=RunMapUpdateConfig(resolution_m=args.resolution, scan_stride=args.scan_stride),
+        update_config=RunMapUpdateConfig(
+            resolution_m=args.resolution,
+            scan_stride=args.scan_stride,
+            anchor_start_x_m=args.anchor_start_x_m,
+            anchor_start_y_m=args.anchor_start_y_m,
+            anchor_start_yaw_rad=args.anchor_start_yaw_rad,
+        ),
         promotion_config=CanonicalUpdateConfig(
             min_used_scans=args.min_used_scans,
             min_evidence_cells=args.min_evidence_cells,

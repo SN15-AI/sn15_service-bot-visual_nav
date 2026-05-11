@@ -51,6 +51,18 @@ class CoverageSweepNode(Node):
         self.declare_parameter("min_turn_progress_duration_s", 2.5, dynamic)
         self.declare_parameter("min_turn_progress_yaw_rad", 0.08, dynamic)
         self.declare_parameter("min_turn_progress_imu_rad", 0.08, dynamic)
+        self.declare_parameter("escape_reverse_enabled", True)
+        self.declare_parameter("escape_after_short_turns", 3)
+        self.declare_parameter("escape_short_forward_distance_m", 0.35, dynamic)
+        self.declare_parameter("escape_reverse_distance_m", 0.35, dynamic)
+        self.declare_parameter("escape_reverse_mps", 0.035, dynamic)
+        self.declare_parameter("escape_reverse_timeout_s", 20.0, dynamic)
+        self.declare_parameter("max_escape_recovery_cycles", 2)
+        self.declare_parameter("breadcrumb_spacing_m", 0.25, dynamic)
+        self.declare_parameter("max_breadcrumbs", 80)
+        self.declare_parameter("backtrack_distance_m", 0.90, dynamic)
+        self.declare_parameter("backtrack_mps", 0.035, dynamic)
+        self.declare_parameter("backtrack_timeout_s", 35.0, dynamic)
         self.declare_parameter("max_duration_s", 300.0, dynamic)
         self.declare_parameter("max_total_distance_m", 18.0, dynamic)
         self.declare_parameter("max_segments", 32)
@@ -82,6 +94,18 @@ class CoverageSweepNode(Node):
             min_turn_progress_duration_s=float(self.get_parameter("min_turn_progress_duration_s").value),
             min_turn_progress_yaw_rad=float(self.get_parameter("min_turn_progress_yaw_rad").value),
             min_turn_progress_imu_rad=float(self.get_parameter("min_turn_progress_imu_rad").value),
+            escape_reverse_enabled=bool(self.get_parameter("escape_reverse_enabled").value),
+            escape_after_short_turns=int(self.get_parameter("escape_after_short_turns").value),
+            escape_short_forward_distance_m=float(self.get_parameter("escape_short_forward_distance_m").value),
+            escape_reverse_distance_m=float(self.get_parameter("escape_reverse_distance_m").value),
+            escape_reverse_mps=float(self.get_parameter("escape_reverse_mps").value),
+            escape_reverse_timeout_s=float(self.get_parameter("escape_reverse_timeout_s").value),
+            max_escape_recovery_cycles=int(self.get_parameter("max_escape_recovery_cycles").value),
+            breadcrumb_spacing_m=float(self.get_parameter("breadcrumb_spacing_m").value),
+            max_breadcrumbs=int(self.get_parameter("max_breadcrumbs").value),
+            backtrack_distance_m=float(self.get_parameter("backtrack_distance_m").value),
+            backtrack_mps=float(self.get_parameter("backtrack_mps").value),
+            backtrack_timeout_s=float(self.get_parameter("backtrack_timeout_s").value),
             max_duration_s=float(self.get_parameter("max_duration_s").value),
             max_total_distance_m=float(self.get_parameter("max_total_distance_m").value),
             max_segments=int(self.get_parameter("max_segments").value),
@@ -306,6 +330,8 @@ class CoverageSweepNode(Node):
 
     def _publish_zero(self, reason: str) -> None:
         self.cmd_pub.publish(Twist())
+        self._last_nonzero_command_s = 0.0
+        self._last_nonzero_safe_command_s = 0.0
         self._publish_state(reason, 0.0, 0.0, None)
 
     def _motion_pipeline_fault(self, now_s: float) -> str:

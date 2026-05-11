@@ -114,6 +114,8 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("base_shift_correction: false", nav2_text)
         self.assertIn("FootprintStop:", nav2_text)
         self.assertIn("ForwardSlow:", nav2_text)
+        self.assertIn("type: polygon", nav2_text)
+        self.assertIn("points: [0.95, 0.36, 0.95, -0.36, 0.30, -0.36, 0.30, 0.36]", nav2_text)
         self.assertIn("max_points: 12", nav2_text)
         self.assertIn("slowdown_ratio: 0.60", nav2_text)
         self.assertIn("topic: /oak/rgbd/scan", nav2_text)
@@ -175,6 +177,14 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"min_front_clearance_m": 0.80', launch_text)
         self.assertIn('"min_turn_clearance_m": 0.45', launch_text)
         self.assertIn('"max_depth_health_age_s": 0.75', launch_text)
+        self.assertIn('"escape_reverse_enabled": True', launch_text)
+        self.assertIn('"escape_after_short_turns": 3', launch_text)
+        self.assertIn('"escape_reverse_distance_m": 0.35', launch_text)
+        self.assertIn('"escape_reverse_timeout_s": 20.0', launch_text)
+        self.assertIn('"max_escape_recovery_cycles": 2', launch_text)
+        self.assertIn('"breadcrumb_spacing_m": 0.25', launch_text)
+        self.assertIn('"backtrack_distance_m": 0.90', launch_text)
+        self.assertIn('"backtrack_timeout_s": 35.0', launch_text)
 
     def test_learned_freespace_adapter_is_explicitly_enabled(self) -> None:
         launch_text = LAUNCH_FILE.read_text()

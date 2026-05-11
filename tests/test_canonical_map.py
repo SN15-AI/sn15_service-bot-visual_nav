@@ -95,6 +95,8 @@ class CanonicalMapTests(TestCase):
                     min_real_drive_command_samples=1,
                     min_imu_samples=1,
                     min_active_imu_samples=1,
+                    log_odds_hit=1.3,
+                    log_odds_miss=-0.9,
                 ),
             )
 
@@ -105,6 +107,68 @@ class CanonicalMapTests(TestCase):
             self.assertIn((188, 48, 48), colors)
             metadata = json.loads((current / "map.json").read_text(encoding="utf-8"))
             self.assertEqual(metadata["last_update_run"], "run_a")
+            self.assertEqual(metadata["probabilistic_fusion"]["representation"], "bounded_log_odds")
+            self.assertTrue((current / "log_odds_grid.json").exists())
+
+    def test_log_odds_fusion_requires_repeated_hits_and_can_clear_stale_occupied_cells(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            current = root / "current"
+            current.mkdir()
+            Image.new("RGB", (3, 1), (172, 181, 188)).save(current / "map.png")
+            (current / "map.json").write_text(
+                json.dumps(
+                    {
+                        "format": "sn15_canonical_occupancy_map_v1",
+                        "image": "map.png",
+                        "width_px": 3,
+                        "height_px": 1,
+                        "resolution_m": 0.05,
+                        "origin_x_m": 0.0,
+                        "origin_y_m": 0.0,
+                        "frame_id": "odom",
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            hit_update = root / "run_hit" / "map_update"
+            hit_update.mkdir(parents=True)
+            hit = Image.new("RGB", (3, 1), (172, 181, 188))
+            hit.putpixel((1, 0), (188, 48, 48))
+            hit.save(hit_update / "run_map_update.png")
+            _write_valid_update_report(hit_update / "run_map_update_report.json")
+
+            config = CanonicalUpdateConfig(
+                min_used_scans=1,
+                min_evidence_cells=1,
+                min_trajectory_length_m=0.1,
+                min_nonzero_command_samples=1,
+                min_real_drive_command_samples=1,
+                min_imu_samples=1,
+                min_active_imu_samples=1,
+            )
+            first = promote_run_map_update_to_canonical(root / "run_hit", current, config=config)
+            self.assertTrue(first.promoted)
+            self.assertEqual(first.updated_occupied_cells, 0)
+            self.assertNotIn((188, 48, 48), set(Image.open(current / "map.png").convert("RGB").getdata()))
+
+            second = promote_run_map_update_to_canonical(root / "run_hit", current, config=config)
+            self.assertEqual(second.updated_occupied_cells, 1)
+            self.assertIn((188, 48, 48), set(Image.open(current / "map.png").convert("RGB").getdata()))
+
+            free_update = root / "run_free" / "map_update"
+            free_update.mkdir(parents=True)
+            free = Image.new("RGB", (3, 1), (172, 181, 188))
+            free.putpixel((1, 0), (242, 246, 248))
+            free.save(free_update / "run_map_update.png")
+            _write_valid_update_report(free_update / "run_map_update_report.json")
+
+            cleared = promote_run_map_update_to_canonical(root / "run_free", current, config=config)
+            promote_run_map_update_to_canonical(root / "run_free", current, config=config)
+
+            self.assertGreaterEqual(cleared.cleared_occupied_cells, 1)
+            self.assertNotIn((188, 48, 48), set(Image.open(current / "map.png").convert("RGB").getdata()))
 
     def test_rejects_weak_run_update_without_overwriting_canonical(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -424,3 +488,35 @@ class CanonicalMapTests(TestCase):
             self.assertEqual(metadata["source_type"], "ros_run_map_update")
             self.assertAlmostEqual(metadata["origin_x_m"], -1.0)
             self.assertAlmostEqual(metadata["origin_y_m"], 2.0)
+
+
+def _write_valid_update_report(path: Path) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "used_scans": 10,
+                "free_cells": 1,
+                "occupied_cells": 1,
+                "resolution_m": 0.05,
+                "pose_frame_id": "odom",
+                "trajectory_length_m": 0.5,
+                "net_displacement_m": 0.5,
+                "trajectory_bbox_width_m": 0.5,
+                "trajectory_bbox_height_m": 0.1,
+                "max_pose_jump_m": 0.01,
+                "command_samples": 4,
+                "nonzero_command_samples": 4,
+                "real_drive_command_samples": 4,
+                "imu_samples": 12,
+                "active_imu_samples": 4,
+                "coverage_state_samples": 4,
+                "coverage_forward_state_samples": 4,
+                "coverage_turn_state_samples": 0,
+                "coverage_terminal_mode": "done",
+                "coverage_terminal_reason": "distance_cap",
+                "coverage_terminal_fault": "",
+                "bounds": {"min_x_m": 0.0, "max_x_m": 0.15, "min_y_m": 0.0, "max_y_m": 0.05},
+            }
+        ),
+        encoding="utf-8",
+    )

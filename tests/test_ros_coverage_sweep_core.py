@@ -307,6 +307,247 @@ class CoverageSweepCoreTests(TestCase):
         self.assertEqual(state.mode, "fault")
         self.assertIn("VSLAM yaw did not track", state.fault)
 
+    def test_repeated_short_forward_turns_begin_bounded_escape_reverse(self) -> None:
+        config = CoverageSweepConfig(
+            escape_after_short_turns=3,
+            escape_short_forward_distance_m=0.35,
+            escape_reverse_distance_m=0.35,
+            escape_reverse_mps=0.035,
+        )
+        state = CoverageSweepState(
+            mode="forward",
+            segment_start=SweepPose(0.0, 0.0, 0.0),
+            segments_completed=2,
+            short_forward_turns=2,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(0.10, 0.0, 0.0),
+            clearance=SectorClearance(
+                front_m=0.45,
+                left_m=1.2,
+                right_m=0.8,
+                observed_min_m=0.8,
+                observed_bin_count=20,
+                front_blocked_bin_count=5,
+            ),
+            elapsed_s=8.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "begin_escape_reverse")
+        self.assertEqual(state.mode, "escape_reverse")
+        self.assertEqual(state.escape_start, SweepPose(0.10, 0.0, 0.0))
+        self.assertAlmostEqual(state.escape_started_elapsed_s, 8.0)
+        self.assertLess(linear, 0.0)
+        self.assertEqual(angular, 0.0)
+
+    def test_long_forward_segment_resets_short_turn_counter(self) -> None:
+        config = CoverageSweepConfig(
+            escape_after_short_turns=3,
+            escape_short_forward_distance_m=0.35,
+        )
+        state = CoverageSweepState(
+            mode="forward",
+            segment_start=SweepPose(0.0, 0.0, 0.0),
+            segments_completed=2,
+            short_forward_turns=2,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(0.50, 0.0, 0.0),
+            clearance=SectorClearance(
+                front_m=0.45,
+                left_m=1.2,
+                right_m=0.8,
+                observed_min_m=0.8,
+                observed_bin_count=20,
+                front_blocked_bin_count=5,
+            ),
+            elapsed_s=8.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "begin_turn")
+        self.assertEqual(state.mode, "turn")
+        self.assertEqual(state.short_forward_turns, 0)
+        self.assertEqual(linear, 0.0)
+        self.assertGreater(angular, 0.0)
+
+    def test_escape_reverse_completes_into_clearer_turn_sector(self) -> None:
+        config = CoverageSweepConfig(escape_reverse_distance_m=0.35)
+        state = CoverageSweepState(
+            mode="escape_reverse",
+            escape_start=SweepPose(0.0, 0.0, 0.0),
+            escape_started_elapsed_s=1.0,
+            turn_direction=-1,
+            short_forward_turns=3,
+            total_distance_m=1.2,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(-0.36, 0.0, 0.0),
+            clearance=SectorClearance(front_m=2.0, left_m=0.5, right_m=1.1, observed_min_m=0.5, observed_bin_count=20),
+            elapsed_s=5.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "escape_reverse_complete")
+        self.assertEqual(state.mode, "turn")
+        self.assertIsNone(state.escape_start)
+        self.assertEqual(state.escape_started_elapsed_s, 0.0)
+        self.assertEqual(state.short_forward_turns, 0)
+        self.assertEqual(state.escape_recovery_cycles, 1)
+        self.assertAlmostEqual(state.total_distance_m, 1.2)
+        self.assertAlmostEqual(state.turn_distance_m, 0.36)
+        self.assertEqual(linear, 0.0)
+        self.assertLess(angular, 0.0)
+
+    def test_escape_reverse_reselects_clearer_turn_sector_after_backing_out(self) -> None:
+        config = CoverageSweepConfig(escape_reverse_distance_m=0.35)
+        state = CoverageSweepState(
+            mode="escape_reverse",
+            escape_start=SweepPose(0.0, 0.0, 0.0),
+            escape_started_elapsed_s=1.0,
+            turn_direction=-1,
+            short_forward_turns=3,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(-0.36, 0.0, 0.0),
+            clearance=SectorClearance(front_m=2.0, left_m=1.2, right_m=0.5, observed_min_m=0.5, observed_bin_count=20),
+            elapsed_s=5.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "escape_reverse_complete")
+        self.assertEqual(state.mode, "turn")
+        self.assertEqual(state.escape_recovery_cycles, 1)
+        self.assertEqual(linear, 0.0)
+        self.assertGreater(angular, 0.0)
+
+    def test_repeated_escape_recovery_without_forward_progress_begins_backtrack(self) -> None:
+        config = CoverageSweepConfig(
+            escape_after_short_turns=3,
+            escape_short_forward_distance_m=0.35,
+            max_escape_recovery_cycles=2,
+        )
+        state = CoverageSweepState(
+            mode="forward",
+            segment_start=SweepPose(0.0, 0.0, 0.0),
+            segments_completed=4,
+            short_forward_turns=2,
+            escape_recovery_cycles=2,
+            breadcrumbs=(SweepPose(-0.8, 0.0, 0.0), SweepPose(-0.4, 0.0, 0.0), SweepPose(0.0, 0.0, 0.0)),
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(0.10, 0.0, 0.0),
+            clearance=SectorClearance(
+                front_m=0.45,
+                left_m=1.2,
+                right_m=0.8,
+                observed_min_m=0.8,
+                observed_bin_count=20,
+                front_blocked_bin_count=5,
+            ),
+            elapsed_s=18.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "begin_backtrack")
+        self.assertEqual(state.mode, "backtrack_reverse")
+        self.assertLess(linear, 0.0)
+        self.assertEqual(angular, 0.0)
+
+    def test_backtrack_completion_turns_toward_clearer_side(self) -> None:
+        config = CoverageSweepConfig(backtrack_distance_m=0.5)
+        state = CoverageSweepState(
+            mode="backtrack_reverse",
+            backtrack_start=SweepPose(0.0, 0.0, 0.0),
+            backtrack_started_elapsed_s=4.0,
+            breadcrumbs=(SweepPose(-0.8, 0.0, 0.0), SweepPose(-0.4, 0.0, 0.0), SweepPose(0.0, 0.0, 0.0)),
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(-0.55, 0.0, 0.0),
+            clearance=SectorClearance(front_m=2.0, left_m=0.5, right_m=1.3, observed_min_m=0.5, observed_bin_count=20),
+            elapsed_s=12.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "backtrack_complete")
+        self.assertEqual(state.mode, "turn")
+        self.assertEqual(state.escape_recovery_cycles, 0)
+        self.assertEqual(linear, 0.0)
+        self.assertLess(angular, 0.0)
+
+    def test_backtrack_without_clear_turn_sector_ends_cleanly(self) -> None:
+        config = CoverageSweepConfig(backtrack_distance_m=0.5, min_turn_clearance_m=0.45)
+        state = CoverageSweepState(
+            mode="backtrack_reverse",
+            backtrack_start=SweepPose(0.0, 0.0, 0.0),
+            backtrack_started_elapsed_s=4.0,
+            breadcrumbs=(SweepPose(-0.8, 0.0, 0.0), SweepPose(-0.4, 0.0, 0.0), SweepPose(0.0, 0.0, 0.0)),
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(-0.55, 0.0, 0.0),
+            clearance=SectorClearance(front_m=2.0, left_m=0.3, right_m=0.4, observed_min_m=0.3, observed_bin_count=20),
+            elapsed_s=12.0,
+            config=config,
+        )
+
+        self.assertEqual(reason, "backtrack_complete_no_turn_sector")
+        self.assertEqual(state.mode, "done")
+        self.assertEqual(linear, 0.0)
+        self.assertEqual(angular, 0.0)
+
+    def test_escape_reverse_times_out_instead_of_reversing_forever(self) -> None:
+        config = CoverageSweepConfig(escape_reverse_timeout_s=2.0)
+        state = CoverageSweepState(
+            mode="escape_reverse",
+            escape_start=SweepPose(0.0, 0.0, 0.0),
+            escape_started_elapsed_s=1.0,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(-0.02, 0.0, 0.0),
+            clearance=SectorClearance(front_m=2.0, left_m=1.2, right_m=1.1, observed_min_m=1.1, observed_bin_count=20),
+            elapsed_s=3.5,
+            config=config,
+        )
+
+        self.assertEqual(reason, "escape_reverse_timeout")
+        self.assertEqual(state.mode, "fault")
+        self.assertIn("escape reverse timeout", state.fault)
+        self.assertEqual(linear, 0.0)
+        self.assertEqual(angular, 0.0)
+
     def test_finishes_on_distance_cap(self) -> None:
         state = CoverageSweepState(mode="forward", segment_start=SweepPose(0.0, 0.0, 0.0), total_distance_m=0.99, last_x_m=0.0, last_y_m=0.0)
 

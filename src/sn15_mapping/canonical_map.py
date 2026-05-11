@@ -46,6 +46,15 @@ class CanonicalUpdateConfig:
     min_net_displacement_to_path_ratio: float = 0.08
     min_trajectory_bbox_span_m: float = 0.50
     max_turn_to_forward_state_ratio: float = 3.0
+    use_log_odds_fusion: bool = True
+    log_odds_hit: float = 0.85
+    log_odds_miss: float = -0.85
+    log_odds_min: float = -4.0
+    log_odds_max: float = 4.0
+    occupied_log_odds_threshold: float = 1.20
+    free_log_odds_threshold: float = -0.80
+    initial_occupied_log_odds: float = 1.20
+    initial_free_log_odds: float = -0.80
     occupied_overrides_free: bool = True
     free_only_fills_unknown: bool = True
 
@@ -72,6 +81,14 @@ class CanonicalUpdateConfig:
             raise ValueError("min_trajectory_bbox_span_m must be non-negative")
         if self.max_turn_to_forward_state_ratio <= 0.0:
             raise ValueError("max_turn_to_forward_state_ratio must be positive")
+        if self.log_odds_min >= self.log_odds_max:
+            raise ValueError("log_odds_min must be below log_odds_max")
+        if not (self.log_odds_min <= self.free_log_odds_threshold < self.occupied_log_odds_threshold <= self.log_odds_max):
+            raise ValueError("log-odds thresholds must be ordered inside clamp bounds")
+        if self.log_odds_hit <= 0.0:
+            raise ValueError("log_odds_hit must be positive")
+        if self.log_odds_miss >= 0.0:
+            raise ValueError("log_odds_miss must be negative")
 
 
 @dataclass(frozen=True)
@@ -83,6 +100,8 @@ class CanonicalUpdateReport:
     updated_free_cells: int
     updated_occupied_cells: int
     skipped_free_over_occupied: int
+    cleared_occupied_cells: int
+    probabilistic_cells: int
     width_px: int
     height_px: int
     resolution_m: float
@@ -206,6 +225,8 @@ def promote_run_map_update_to_canonical(
             updated_free_cells=0,
             updated_occupied_cells=0,
             skipped_free_over_occupied=0,
+            cleared_occupied_cells=0,
+            probabilistic_cells=0,
             width_px=int(metadata["width_px"]),
             height_px=int(metadata["height_px"]),
             resolution_m=float(metadata["resolution_m"]),
@@ -235,11 +256,123 @@ def promote_run_map_update_to_canonical(
     old_offset_y_rows = int(round((origin_y - new_origin_y) / resolution_m))
     merged.paste(current, (old_offset_x, new_height - old_offset_y_rows - current.height))
 
-    pixels = merged.load()
+    if config.use_log_odds_fusion:
+        merge_result = _merge_update_with_log_odds(
+            canonical_dir=canonical_dir,
+            base_image=merged,
+            current_image=current,
+            update_image=update,
+            old_offset_x=old_offset_x,
+            old_offset_y_rows=old_offset_y_rows,
+            new_origin_x=new_origin_x,
+            new_origin_y=new_origin_y,
+            min_x=min_x,
+            min_y=min_y,
+            update_resolution_m=update_resolution_m,
+            resolution_m=resolution_m,
+            config=config,
+        )
+        merged = merge_result["image"]
+        updated_free = int(merge_result["updated_free"])
+        updated_occupied = int(merge_result["updated_occupied"])
+        skipped_free_over_occupied = int(merge_result["skipped_free_over_occupied"])
+        cleared_occupied = int(merge_result["cleared_occupied"])
+        probabilistic_cells = int(merge_result["probabilistic_cells"])
+        evidence_payload = merge_result["evidence_payload"]
+    else:
+        pixels = merged.load()
+        updated_free = 0
+        updated_occupied = 0
+        skipped_free_over_occupied = 0
+        cleared_occupied = 0
+        probabilistic_cells = 0
+        evidence_payload = None
+        hard_counters = {
+            "updated_free": updated_free,
+            "updated_occupied": updated_occupied,
+            "skipped_free_over_occupied": skipped_free_over_occupied,
+        }
+        _merge_update_with_hard_pixels(
+            pixels,
+            update,
+            min_x=min_x,
+            min_y=min_y,
+            new_origin_x=new_origin_x,
+            new_origin_y=new_origin_y,
+            update_resolution_m=update_resolution_m,
+            resolution_m=resolution_m,
+            new_width=new_width,
+            new_height=new_height,
+            config=config,
+            counters=hard_counters,
+        )
+        updated_free = hard_counters["updated_free"]
+        updated_occupied = hard_counters["updated_occupied"]
+        skipped_free_over_occupied = hard_counters["skipped_free_over_occupied"]
+
+    previous_version_dir = _archive_current_canonical(canonical_dir, versions_dir)
+    canonical_dir.mkdir(parents=True, exist_ok=True)
+    merged.save(map_path)
+    if evidence_payload is not None:
+        _write_log_odds_evidence(canonical_dir / "log_odds_grid.json", evidence_payload)
+    metadata = {
+        **metadata,
+        "width_px": new_width,
+        "height_px": new_height,
+        "origin_x_m": new_origin_x,
+        "origin_y_m": new_origin_y,
+        "last_update_run": run_dir.name,
+        "last_update_time_s": time.time(),
+        "continuous_update_policy": asdict(config),
+        "probabilistic_fusion": {
+            "representation": "bounded_log_odds",
+            "evidence_file": "log_odds_grid.json" if evidence_payload is not None else None,
+            "hit_update": config.log_odds_hit,
+            "miss_update": config.log_odds_miss,
+            "clamp_min": config.log_odds_min,
+            "clamp_max": config.log_odds_max,
+            "occupied_threshold": config.occupied_log_odds_threshold,
+            "free_threshold": config.free_log_odds_threshold,
+        },
+    }
+    metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True), encoding="utf-8")
+    report = CanonicalUpdateReport(
+        promoted=True,
+        run_dir=str(run_dir),
+        canonical_dir=str(canonical_dir),
+        previous_version_dir=str(previous_version_dir) if previous_version_dir else None,
+        updated_free_cells=updated_free,
+        updated_occupied_cells=updated_occupied,
+        skipped_free_over_occupied=skipped_free_over_occupied,
+        cleared_occupied_cells=cleared_occupied,
+        probabilistic_cells=probabilistic_cells,
+        width_px=new_width,
+        height_px=new_height,
+        resolution_m=resolution_m,
+        validation=validation,
+    )
+    (canonical_dir / "last_update_report.json").write_text(json.dumps(asdict(report), indent=2, sort_keys=True), encoding="utf-8")
+    with (canonical_dir / "map_history.jsonl").open("a", encoding="utf-8") as file:
+        file.write(json.dumps(asdict(report), sort_keys=True) + "\n")
+    return report
+
+
+def _merge_update_with_hard_pixels(
+    pixels: object,
+    update: Image.Image,
+    *,
+    min_x: float,
+    min_y: float,
+    new_origin_x: float,
+    new_origin_y: float,
+    update_resolution_m: float,
+    resolution_m: float,
+    new_width: int,
+    new_height: int,
+    config: CanonicalUpdateConfig,
+    counters: dict[str, int],
+) -> None:
     update_pixels = update.load()
-    updated_free = 0
-    updated_occupied = 0
-    skipped_free_over_occupied = 0
     for pixel_y in range(update.height):
         for pixel_x in range(update.width):
             color = update_pixels[pixel_x, pixel_y]
@@ -260,46 +393,160 @@ def promote_run_map_update_to_canonical(
             if kind == "occupied":
                 if config.occupied_overrides_free or not _is_free_pixel(current_color):
                     if current_color != (188, 48, 48):
-                        updated_occupied += 1
+                        counters["updated_occupied"] += 1
                     pixels[col, target_y] = (188, 48, 48)
             elif _is_unknown_pixel(current_color) or not config.free_only_fills_unknown:
                 if current_color != (242, 246, 248):
-                    updated_free += 1
+                    counters["updated_free"] += 1
                 pixels[col, target_y] = (242, 246, 248)
             elif _is_occupied_pixel(current_color):
-                skipped_free_over_occupied += 1
+                counters["skipped_free_over_occupied"] += 1
 
-    previous_version_dir = _archive_current_canonical(canonical_dir, versions_dir)
-    canonical_dir.mkdir(parents=True, exist_ok=True)
-    merged.save(map_path)
-    metadata = {
-        **metadata,
-        "width_px": new_width,
-        "height_px": new_height,
+
+def _merge_update_with_log_odds(
+    *,
+    canonical_dir: Path,
+    base_image: Image.Image,
+    current_image: Image.Image,
+    update_image: Image.Image,
+    old_offset_x: int,
+    old_offset_y_rows: int,
+    new_origin_x: float,
+    new_origin_y: float,
+    min_x: float,
+    min_y: float,
+    update_resolution_m: float,
+    resolution_m: float,
+    config: CanonicalUpdateConfig,
+) -> dict[str, object]:
+    old_payload = _read_log_odds_evidence(canonical_dir / "log_odds_grid.json")
+    grid = [[0.0 for _ in range(base_image.width)] for _ in range(base_image.height)]
+    if old_payload:
+        old_grid = old_payload.get("log_odds", [])
+        if isinstance(old_grid, list):
+            for y, row_values in enumerate(old_grid[: current_image.height]):
+                if not isinstance(row_values, list):
+                    continue
+                target_y = base_image.height - old_offset_y_rows - current_image.height + y
+                if not (0 <= target_y < base_image.height):
+                    continue
+                for x, value in enumerate(row_values[: current_image.width]):
+                    target_x = old_offset_x + x
+                    if 0 <= target_x < base_image.width:
+                        grid[target_y][target_x] = _clamp(float(value), config.log_odds_min, config.log_odds_max)
+    else:
+        current_pixels = current_image.load()
+        for y in range(current_image.height):
+            target_y = base_image.height - old_offset_y_rows - current_image.height + y
+            if not (0 <= target_y < base_image.height):
+                continue
+            for x in range(current_image.width):
+                target_x = old_offset_x + x
+                if not (0 <= target_x < base_image.width):
+                    continue
+                color = current_pixels[x, y]
+                if _is_occupied_pixel(color):
+                    grid[target_y][target_x] = config.initial_occupied_log_odds
+                elif _is_free_pixel(color):
+                    grid[target_y][target_x] = config.initial_free_log_odds
+
+    before = _classify_log_odds_grid(grid, config)
+    update_pixels = update_image.load()
+    skipped_free_over_occupied = 0
+    for pixel_y in range(update_image.height):
+        for pixel_x in range(update_image.width):
+            color = update_pixels[pixel_x, pixel_y]
+            if _is_free_pixel(color):
+                delta = config.log_odds_miss
+            elif _is_occupied_pixel(color):
+                delta = config.log_odds_hit
+            else:
+                continue
+            world_x = min_x + (pixel_x + 0.5) * update_resolution_m
+            world_y = min_y + (update_image.height - pixel_y - 0.5) * update_resolution_m
+            col = int((world_x - new_origin_x) / resolution_m)
+            row = int((world_y - new_origin_y) / resolution_m)
+            target_y = base_image.height - 1 - row
+            if not (0 <= col < base_image.width and 0 <= target_y < base_image.height):
+                continue
+            if delta < 0.0 and before[target_y][col] == "occupied":
+                skipped_free_over_occupied += 1
+            grid[target_y][col] = _clamp(grid[target_y][col] + delta, config.log_odds_min, config.log_odds_max)
+
+    after = _classify_log_odds_grid(grid, config)
+    rendered = Image.new("RGB", base_image.size, (172, 181, 188))
+    rendered_pixels = rendered.load()
+    updated_free = 0
+    updated_occupied = 0
+    cleared_occupied = 0
+    probabilistic_cells = 0
+    for y, row_values in enumerate(after):
+        for x, kind in enumerate(row_values):
+            if kind == "free":
+                rendered_pixels[x, y] = (242, 246, 248)
+            elif kind == "occupied":
+                rendered_pixels[x, y] = (188, 48, 48)
+            if before[y][x] != "free" and kind == "free":
+                updated_free += 1
+            if before[y][x] != "occupied" and kind == "occupied":
+                updated_occupied += 1
+            if before[y][x] == "occupied" and kind != "occupied":
+                cleared_occupied += 1
+            if abs(grid[y][x]) > 1.0e-9:
+                probabilistic_cells += 1
+    payload = {
+        "format": "sn15_log_odds_grid_v1",
+        "width_px": base_image.width,
+        "height_px": base_image.height,
         "origin_x_m": new_origin_x,
         "origin_y_m": new_origin_y,
-        "last_update_run": run_dir.name,
-        "last_update_time_s": time.time(),
-        "continuous_update_policy": asdict(config),
+        "resolution_m": resolution_m,
+        "log_odds": [[round(value, 3) for value in row] for row in grid],
     }
-    metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True), encoding="utf-8")
-    report = CanonicalUpdateReport(
-        promoted=True,
-        run_dir=str(run_dir),
-        canonical_dir=str(canonical_dir),
-        previous_version_dir=str(previous_version_dir) if previous_version_dir else None,
-        updated_free_cells=updated_free,
-        updated_occupied_cells=updated_occupied,
-        skipped_free_over_occupied=skipped_free_over_occupied,
-        width_px=new_width,
-        height_px=new_height,
-        resolution_m=resolution_m,
-        validation=validation,
-    )
-    (canonical_dir / "last_update_report.json").write_text(json.dumps(asdict(report), indent=2, sort_keys=True), encoding="utf-8")
-    with (canonical_dir / "map_history.jsonl").open("a", encoding="utf-8") as file:
-        file.write(json.dumps(asdict(report), sort_keys=True) + "\n")
-    return report
+    return {
+        "image": rendered,
+        "updated_free": updated_free,
+        "updated_occupied": updated_occupied,
+        "skipped_free_over_occupied": skipped_free_over_occupied,
+        "cleared_occupied": cleared_occupied,
+        "probabilistic_cells": probabilistic_cells,
+        "evidence_payload": payload,
+    }
+
+
+def _classify_log_odds_grid(grid: list[list[float]], config: CanonicalUpdateConfig) -> list[list[str]]:
+    classified: list[list[str]] = []
+    for row in grid:
+        classified_row: list[str] = []
+        for value in row:
+            if value >= config.occupied_log_odds_threshold:
+                classified_row.append("occupied")
+            elif value <= config.free_log_odds_threshold:
+                classified_row.append("free")
+            else:
+                classified_row.append("unknown")
+        classified.append(classified_row)
+    return classified
+
+
+def _read_log_odds_evidence(path: Path) -> dict[str, object] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    if payload.get("format") != "sn15_log_odds_grid_v1":
+        return None
+    return payload
+
+
+def _write_log_odds_evidence(path: Path, payload: dict[str, object]) -> None:
+    path.write_text(json.dumps(payload, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+
+
+def _clamp(value: float, lower: float, upper: float) -> float:
+    return max(lower, min(upper, value))
 
 
 def bootstrap_canonical_from_run_map_update(
@@ -513,8 +760,13 @@ def _archive_current_canonical(canonical_dir: Path, versions_dir: Path | None) -
         return None
     versions_dir = versions_dir or canonical_dir.parent / "versions"
     version_dir = versions_dir / time.strftime("canonical_%Y%m%d_%H%M%S")
+    if version_dir.exists():
+        suffix = 1
+        while (versions_dir / f"{version_dir.name}_{suffix:02d}").exists():
+            suffix += 1
+        version_dir = versions_dir / f"{version_dir.name}_{suffix:02d}"
     version_dir.mkdir(parents=True, exist_ok=False)
-    for name in ("map.png", "map.json", "source_report.json", "annotations.json", "last_update_report.json"):
+    for name in ("map.png", "map.json", "source_report.json", "annotations.json", "last_update_report.json", "log_odds_grid.json"):
         source = canonical_dir / name
         if source.exists():
             shutil.copy2(source, version_dir / name)
