@@ -23,6 +23,7 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("state_publish_period_s", 1.0)
         self.declare_parameter("max_linear_mps", 0.12)
         self.declare_parameter("max_angular_radps", 0.25)
+        self.declare_parameter("enforce_vslam_health", True)
         self.config = SafetyGateConfig(
             watchdog_timeout_s=float(self.get_parameter("watchdog_timeout_s").value),
             zero_publish_period_s=float(self.get_parameter("zero_publish_period_s").value),
@@ -36,6 +37,7 @@ class SafetyCmdVelGate(Node):
         self._last_input_s: float | None = None
         self._last_state_publish_s = 0.0
         self._last_state_payload: dict[str, object] = {}
+        self._vslam_ever_ready = False
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
         state_qos = QoSProfile(depth=1)
         state_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
@@ -43,6 +45,7 @@ class SafetyCmdVelGate(Node):
         self._cmd_sub = self.create_subscription(Twist, "cmd_vel_in", self._on_cmd_vel, 10)
         self._estop_sub = self.create_subscription(Bool, "~/estop_cmd", self._on_estop_cmd, 10)
         self._reset_sub = self.create_subscription(Bool, "~/reset_cmd", self._on_reset_cmd, 10)
+        self._vslam_health_sub = self.create_subscription(String, "/sn15_vslam_gate/health", self._on_vslam_health, state_qos)
         self._estop_srv = self.create_service(Trigger, "~/estop", self._on_estop)
         self._reset_srv = self.create_service(Trigger, "~/reset", self._on_reset)
         self._timer = self.create_timer(self.config.zero_publish_period_s, self._on_timer)
@@ -89,6 +92,23 @@ class SafetyCmdVelGate(Node):
         if not msg.data:
             return
         self._reset_estop()
+
+    def _on_vslam_health(self, msg: String) -> None:
+        if not bool(self.get_parameter("enforce_vslam_health").value):
+            return
+        try:
+            payload = json.loads(msg.data)
+        except json.JSONDecodeError:
+            if self._vslam_ever_ready:
+                self._latch_estop("VSLAM health JSON invalid")
+            return
+        ready = bool(payload.get("ready", False))
+        reason = str(payload.get("reason", "VSLAM gate not ready"))
+        if ready:
+            self._vslam_ever_ready = True
+            return
+        if self._vslam_ever_ready:
+            self._latch_estop(f"VSLAM gate not ready: {reason}")
 
     def _on_estop(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
         del request

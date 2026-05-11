@@ -71,7 +71,9 @@ class VslamOdometryGate(Node):
         now_ros_s = self.get_clock().now().nanoseconds / 1_000_000_000.0
         decision = self.state.evaluate(msg, now_ros_s=now_ros_s)
         if not decision.valid:
-            self._publish_health(False, False, decision.reason, decision=decision, force=False)
+            ready = self._last_trusted_odom_is_fresh()
+            reason = decision.reason if not ready else f"holding last trusted odometry; rejected sample: {decision.reason}"
+            self._publish_health(False, ready, reason, decision=decision, force=False)
             return
         self._odom_pub.publish(msg)
         self._tf_broadcaster.sendTransform(_odom_to_transform(msg))
@@ -85,6 +87,13 @@ class VslamOdometryGate(Node):
         if age_s > self.config.max_odom_age_s:
             self.state.consecutive_valid = 0
             self._publish_health(False, False, f"valid visual_slam odometry timeout: {age_s:.3f}s", force=False)
+
+    def _last_trusted_odom_is_fresh(self) -> bool:
+        if self.state.last_valid_wall_s is None:
+            return False
+        if self.state.consecutive_valid < self.config.required_consecutive_valid:
+            return False
+        return monotonic() - self.state.last_valid_wall_s <= self.config.max_odom_age_s
 
     def _publish_health(self, valid: bool, ready: bool, reason: str, decision=None, force: bool = False) -> None:
         now_s = monotonic()

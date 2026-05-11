@@ -25,6 +25,7 @@ from sn15_web.teleop_server import (
     _save_live_pose,
     _yaw_from_quaternion,
     list_generated_maps,
+    list_run_map_updates,
     load_canonical_map,
     occupancy_grid_to_image,
     static_maneuver_report,
@@ -720,6 +721,27 @@ class GeneratedMapsTests(unittest.TestCase):
             self.assertEqual(maps[0]["survey_name"], "survey_test")
             self.assertEqual(maps[0]["processed_depth_frames"], 3)
             self.assertEqual(maps[0]["duration_s"], 5.0)
+            self.assertEqual(maps[0]["map_kind"], "floor_map")
+
+    def test_lists_run_map_updates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / "run_test"
+            map_dir = run / "map_update"
+            map_dir.mkdir(parents=True)
+            (map_dir / "run_map_update.png").write_bytes(b"png")
+            (map_dir / "run_map_update_report.json").write_text(
+                '{"used_scans": 7, "free_cells": 11, "occupied_cells": 5, "width_px": 20, "height_px": 10}',
+                encoding="utf-8",
+            )
+
+            maps = list_run_map_updates(root)
+
+            self.assertEqual(len(maps), 1)
+            self.assertEqual(maps[0]["survey_name"], "run_test")
+            self.assertEqual(maps[0]["map_kind"], "run_update")
+            self.assertEqual(maps[0]["used_scans"], 7)
+            self.assertEqual(maps[0]["occupied_cells"], 5)
 
     def test_loads_canonical_map_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

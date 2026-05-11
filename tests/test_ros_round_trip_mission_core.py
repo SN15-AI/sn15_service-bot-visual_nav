@@ -9,6 +9,8 @@ from sn15_bringup.mission_core import (
     Costmap2D,
     Pose2DGoal,
     RectangularFootprint,
+    explain_corridor_clearance,
+    first_forward_corridor_blockage,
     is_forward_corridor_clear,
     is_footprint_pose_clear,
     RoundTripMissionConfig,
@@ -120,3 +122,50 @@ class RoundTripMissionCoreTests(TestCase):
         self.assertAlmostEqual(goal.x_m, 0.6)
         self.assertAlmostEqual(goal.y_m, 0.5)
         self.assertAlmostEqual(goal.yaw_rad, 0.0)
+
+    def test_corridor_diagnostic_identifies_blocking_cell(self) -> None:
+        data = [0] * 100
+        data[5 * 10 + 7] = 254
+        costmap = Costmap2D(width=10, height=10, resolution_m=0.1, origin_x_m=0.0, origin_y_m=0.0, data=tuple(data))
+        footprint = RectangularFootprint(half_length_m=0.05, half_width_m=0.05)
+
+        report = explain_corridor_clearance(
+            costmaps=(costmap,),
+            home=Pose2DGoal(0.2, 0.5, 0.0),
+            desired_distance_m=0.6,
+            min_distance_m=0.2,
+            search_step_m=0.1,
+            corridor_step_m=0.1,
+            footprint=footprint,
+            lethal_cost_threshold=253,
+            allow_unknown=False,
+        )
+
+        self.assertIsNotNone(report.selected_goal)
+        self.assertEqual(report.evaluations[0].distance_m, 0.6)
+        self.assertFalse(report.evaluations[0].clear)
+        failure = report.evaluations[0].failures[0]
+        self.assertEqual(failure.costmap_index, 0)
+        self.assertEqual(failure.cell_x, 7)
+        self.assertEqual(failure.cell_y, 5)
+        self.assertEqual(failure.cell_value, 254)
+        self.assertIn("lethal", failure.reason)
+
+    def test_first_corridor_blockage_reports_outside_costmap(self) -> None:
+        costmap = Costmap2D(width=4, height=4, resolution_m=0.1, origin_x_m=0.0, origin_y_m=0.0, data=tuple([0] * 16))
+
+        failure = first_forward_corridor_blockage(
+            costmap,
+            costmap_index=1,
+            home=Pose2DGoal(0.35, 0.2, 0.0),
+            distance_m=0.1,
+            corridor_step_m=0.1,
+            footprint=RectangularFootprint(half_length_m=0.08, half_width_m=0.08),
+            lethal_cost_threshold=253,
+            allow_unknown=False,
+        )
+
+        self.assertIsNotNone(failure)
+        assert failure is not None
+        self.assertEqual(failure.costmap_index, 1)
+        self.assertIn("outside costmap", failure.reason)

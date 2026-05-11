@@ -28,7 +28,11 @@ sn15-vslam-export = "sn15_vslam.exporter:main"
 sn15-pose-backend = "sn15_vslam.backends:main"
 sn15-isaac-vslam-runner = "sn15_vslam.isaac_runner:main"
 sn15-build-survey-map = "sn15_mapping.survey_mapper:main"
+sn15-update-map-from-run = "sn15_mapping.run_map_updater:main"
+sn15-complete-run-map-update = "sn15_mapping.run_map_updater:complete_run_map_update_main"
 sn15-export-canonical-map = "sn15_mapping.canonical_map:main"
+sn15-promote-run-map-update = "sn15_mapping.canonical_map:promote_run_update_main"
+sn15-bootstrap-canonical-from-run = "sn15_mapping.canonical_map:bootstrap_run_update_main"
 sn15-local-navigation = "sn15_navigation.local_pipeline:main"
 sn15-shadow-mode = "sn15_shadow.runner:main"
 sn15-drive = "sn15_drive.interface:main"
@@ -56,5 +60,4 @@ where = ["src"]
 sn15_web = ["static/*.html"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
 testpaths = ["tests"]

@@ -23,9 +23,9 @@ from sn15_bringup.mission_core import (
     Pose2DGoal,
     RectangularFootprint,
     RoundTripMissionConfig,
+    explain_corridor_clearance,
     mission_waypoints,
     relative_round_trip_waypoints,
-    select_corridor_clear_forward_goal,
     yaw_to_quaternion_z_w,
 )
 
@@ -324,7 +324,7 @@ class RoundTripMissionNode(Node):
                 self._publish_state("rejected", detail=f"local costmap is stale: {local_costmap_age_s:.3f}s")
                 return None
             costmaps.append(self._latest_local_costmap)
-        return select_corridor_clear_forward_goal(
+        report = explain_corridor_clearance(
             costmaps=tuple(costmaps),
             home=home,
             desired_distance_m=abs(configured_distance),
@@ -339,6 +339,13 @@ class RoundTripMissionNode(Node):
             lethal_cost_threshold=self.config.lethal_cost_threshold,
             allow_unknown=self.config.allow_unknown_costmap_goal,
         )
+        self._publish_state(
+            "corridor_diagnostic",
+            requested_distance_m=abs(configured_distance),
+            selected_distance_m=None if report.selected_goal is None else _distance_between(home, report.selected_goal),
+            report=asdict(report),
+        )
+        return report.selected_goal
 
     def _send_current_leg(self) -> None:
         if self._leg_index >= len(self._waypoints):
@@ -413,6 +420,10 @@ class RoundTripMissionNode(Node):
 
 def _yaw_from_quaternion(x: float, y: float, z: float, w: float) -> float:
     return atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def _distance_between(a: Pose2DGoal, b: Pose2DGoal) -> float:
+    return ((a.x_m - b.x_m) ** 2 + (a.y_m - b.y_m) ** 2) ** 0.5
 
 
 def main(args: list[str] | None = None) -> None:

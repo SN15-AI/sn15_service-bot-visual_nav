@@ -77,6 +77,7 @@ class VslamGateCoreTests(TestCase):
 
         self.assertTrue(first.ready)
         self.assertFalse(jump.valid)
+        self.assertTrue(jump.ready)
         self.assertIn("position jump", jump.reason)
 
     def test_rejects_implausible_linear_speed(self) -> None:
@@ -94,7 +95,30 @@ class VslamGateCoreTests(TestCase):
 
         self.assertTrue(first.ready)
         self.assertFalse(fast.valid)
+        self.assertTrue(fast.ready)
         self.assertIn("linear speed", fast.reason)
+
+    def test_transient_outlier_does_not_reset_consecutive_valid_pose_history(self) -> None:
+        state = VslamGateState(
+            VslamGateConfig(
+                required_consecutive_valid=2,
+                max_valid_position_jump_m=10.0,
+                max_valid_linear_speed_mps=0.75,
+            )
+        )
+        state.update_status(VSLAM_SUCCESS)
+
+        first = state.evaluate(odom_msg(x=0.0, stamp_s=10), now_ros_s=10.1, now_wall_s=1.0)
+        second = state.evaluate(odom_msg(x=0.01, stamp_s=11), now_ros_s=11.1, now_wall_s=2.0)
+        fast = state.evaluate(odom_msg(x=1.00, stamp_s=12), now_ros_s=12.1, now_wall_s=3.0)
+        recovered = state.evaluate(odom_msg(x=0.02, stamp_s=13), now_ros_s=13.1, now_wall_s=4.0)
+
+        self.assertFalse(first.ready)
+        self.assertTrue(second.ready)
+        self.assertFalse(fast.valid)
+        self.assertTrue(fast.ready)
+        self.assertTrue(recovered.valid)
+        self.assertTrue(recovered.ready)
 
     def test_relative_round_trip_waypoints_follow_current_heading(self) -> None:
         goal, home = relative_round_trip_waypoints(Pose2DGoal(1.0, 2.0, math.pi / 2.0), 0.5)

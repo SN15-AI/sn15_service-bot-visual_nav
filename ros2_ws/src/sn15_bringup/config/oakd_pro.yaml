@@ -1,9 +1,11 @@
 /oak:
   ros__parameters:
-    camera:
+    driver:
       i_pipeline_type: depth
-      i_usb_speed: SUPER_PLUS
-      i_enable_diagnostics: true
+      i_usb_speed: SUPER
+      i_enable_ir: true
+      r_laser_dot_intensity: 0.4
+      r_floodlight_intensity: 0.0
       i_restart_on_diagnostics_error: false
       i_publish_tf_from_calibration: true
       i_tf_base_frame: oak
@@ -17,14 +19,15 @@
       i_tf_imu_from_descr: "true"
     pipeline_gen:
       i_enable_imu: true
-      i_enable_sync: true
+      i_enable_sync: false
       i_enable_rgbd: false
+      i_enable_diagnostics: false
       i_pipeline_type: depth
     sync:
       i_sync_threshold: 60
       i_sync_attempts: 20
     rgb:
-      i_publish_topic: true
+      i_publish_topic: false
       i_width: 640
       i_height: 400
       i_fps: 15.0
@@ -46,7 +49,7 @@
       i_align_depth: false
       i_subpixel: true
     imu:
-      i_acc_freq: 400
-      i_gyro_freq: 400
+      i_acc_freq: 250
+      i_gyro_freq: 250
       i_batch_report_threshold: 5
       i_max_batch_reports: 10

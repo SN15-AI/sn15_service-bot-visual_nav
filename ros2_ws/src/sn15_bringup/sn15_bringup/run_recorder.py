@@ -11,7 +11,8 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from sensor_msgs.msg import Image
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image, Imu, LaserScan
 from std_msgs.msg import String
 
 
@@ -33,6 +34,12 @@ class RunRecorderNode(Node):
         self.declare_parameter("image_period_s", 2.0)
         self.declare_parameter("max_image_count", 30)
         self.declare_parameter("record_images", True)
+        self.declare_parameter("scan_topic", "/oak/rgbd/scan")
+        self.declare_parameter("scan_period_s", 0.25)
+        self.declare_parameter("imu_topic", "/oak/imu/data")
+        self.declare_parameter("imu_period_s", 0.25)
+        self.declare_parameter("odom_topic", "/sn15_vslam_gate/odometry")
+        self.declare_parameter("depth_obstacle_state_topic", "/sn15_depth_scan_projector/state")
         self._output_dir = Path(str(self.get_parameter("output_dir").value)).expanduser()
         if not self._output_dir.is_absolute():
             self._output_dir = Path.cwd() / self._output_dir
@@ -43,16 +50,42 @@ class RunRecorderNode(Node):
         self._image_period_s = float(self.get_parameter("image_period_s").value)
         self._max_image_count = int(self.get_parameter("max_image_count").value)
         self._record_images = bool(self.get_parameter("record_images").value)
+        self._scan_period_s = float(self.get_parameter("scan_period_s").value)
+        self._imu_period_s = float(self.get_parameter("imu_period_s").value)
         self._last_image_s = 0.0
+        self._last_scan_s = 0.0
+        self._last_imu_s = 0.0
         self._image_count = 0
 
         self.create_subscription(Twist, "/cmd_vel", lambda msg: self._record_twist("cmd_vel", msg), 20)
+        self.create_subscription(Twist, "/sn15/coverage_cmd_vel", lambda msg: self._record_twist("coverage_cmd_vel", msg), 20)
         self.create_subscription(Twist, "/sn15/safe_cmd_vel", lambda msg: self._record_twist("safe_cmd_vel", msg), 20)
         self.create_subscription(String, "/sn15_drive_bridge/state", lambda msg: self._record_string("drive_bridge_state", msg), 20)
         self.create_subscription(String, "/sn15_safety_gate/state", lambda msg: self._record_string("safety_gate_state", msg), 20)
+        self.create_subscription(String, "/sn15/collision_monitor/state", lambda msg: self._record_string("collision_monitor_state", msg), 20)
+        self.create_subscription(
+            String,
+            str(self.get_parameter("depth_obstacle_state_topic").value),
+            lambda msg: self._record_string("depth_obstacle_state", msg),
+            20,
+        )
         self.create_subscription(String, "/sn15_round_trip_mission/state", lambda msg: self._record_string("mission_state", msg), 20)
-        self.create_subscription(Odometry, "/visual_slam/tracking/odometry", self._record_odom, 20)
-        self.create_subscription(Image, str(self.get_parameter("image_topic").value), self._record_image, 5)
+        self.create_subscription(String, "/sn15_coverage_sweep/state", lambda msg: self._record_string("coverage_sweep_state", msg), 20)
+        self.create_subscription(Twist, "/sn15/collision_cmd_vel", lambda msg: self._record_twist("collision_cmd_vel", msg), 20)
+        self.create_subscription(Odometry, str(self.get_parameter("odom_topic").value), self._record_odom, 20)
+        self.create_subscription(
+            LaserScan,
+            str(self.get_parameter("scan_topic").value),
+            self._record_scan,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(
+            Image,
+            str(self.get_parameter("image_topic").value),
+            self._record_image,
+            qos_profile_sensor_data,
+        )
+        self.create_subscription(Imu, str(self.get_parameter("imu_topic").value), self._record_imu, qos_profile_sensor_data)
         self._record("recorder_started", {"output_dir": str(self._output_dir)})
         self.get_logger().info(f"SN15 run recorder writing to {self._output_dir}")
 
@@ -89,6 +122,54 @@ class RunRecorderNode(Node):
                 },
                 "linear": {"x": twist.linear.x, "y": twist.linear.y, "z": twist.linear.z},
                 "angular": {"x": twist.angular.x, "y": twist.angular.y, "z": twist.angular.z},
+            },
+        )
+
+    def _record_scan(self, msg: LaserScan) -> None:
+        now_s = time()
+        if now_s - self._last_scan_s < self._scan_period_s:
+            return
+        self._last_scan_s = now_s
+        self._record(
+            "obstacle_scan",
+            {
+                "frame_id": msg.header.frame_id,
+                "stamp": {"sec": msg.header.stamp.sec, "nanosec": msg.header.stamp.nanosec},
+                "angle_min": msg.angle_min,
+                "angle_max": msg.angle_max,
+                "angle_increment": msg.angle_increment,
+                "range_min": msg.range_min,
+                "range_max": msg.range_max,
+                "ranges": [float(value) for value in msg.ranges],
+            },
+        )
+
+    def _record_imu(self, msg: Imu) -> None:
+        now_s = time()
+        if now_s - self._last_imu_s < self._imu_period_s:
+            return
+        self._last_imu_s = now_s
+        self._record(
+            "imu",
+            {
+                "frame_id": msg.header.frame_id,
+                "stamp": {"sec": msg.header.stamp.sec, "nanosec": msg.header.stamp.nanosec},
+                "orientation": {
+                    "x": msg.orientation.x,
+                    "y": msg.orientation.y,
+                    "z": msg.orientation.z,
+                    "w": msg.orientation.w,
+                },
+                "angular_velocity": {
+                    "x": msg.angular_velocity.x,
+                    "y": msg.angular_velocity.y,
+                    "z": msg.angular_velocity.z,
+                },
+                "linear_acceleration": {
+                    "x": msg.linear_acceleration.x,
+                    "y": msg.linear_acceleration.y,
+                    "z": msg.linear_acceleration.z,
+                },
             },
         )
 

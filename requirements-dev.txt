@@ -1,1 +1,3 @@
 -r requirements.txt
+lark==1.1.1
+pytest==8.4.2

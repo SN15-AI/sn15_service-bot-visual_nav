@@ -56,6 +56,36 @@ class RectangularFootprint:
 
 
 @dataclass(frozen=True)
+class FootprintBlockage:
+    costmap_index: int
+    travel_m: float
+    pose: Pose2DGoal
+    cell_x: int | None
+    cell_y: int | None
+    cell_value: int | None
+    cell_world_x_m: float | None
+    cell_world_y_m: float | None
+    longitudinal_m: float | None
+    lateral_m: float | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class CorridorDistanceEvaluation:
+    distance_m: float
+    clear: bool
+    failures: tuple[FootprintBlockage, ...] = ()
+
+
+@dataclass(frozen=True)
+class CorridorClearanceReport:
+    desired_distance_m: float
+    min_distance_m: float
+    selected_goal: Pose2DGoal | None
+    evaluations: tuple[CorridorDistanceEvaluation, ...]
+
+
+@dataclass(frozen=True)
 class RoundTripMissionConfig:
     enabled: bool = False
     mission_confirm: str = ""
@@ -233,6 +263,69 @@ def select_corridor_clear_forward_goal(
     return None
 
 
+def explain_corridor_clearance(
+    costmaps: tuple[Costmap2D, ...],
+    home: Pose2DGoal,
+    desired_distance_m: float,
+    min_distance_m: float,
+    search_step_m: float,
+    corridor_step_m: float,
+    footprint: RectangularFootprint,
+    lethal_cost_threshold: int,
+    allow_unknown: bool,
+) -> CorridorClearanceReport:
+    if not costmaps:
+        raise ValueError("at least one costmap is required")
+    if desired_distance_m < 0.0:
+        raise ValueError("desired_distance_m must be non-negative")
+    if min_distance_m < 0.0:
+        raise ValueError("min_distance_m must be non-negative")
+    if search_step_m <= 0.0:
+        raise ValueError("search_step_m must be positive")
+    if corridor_step_m <= 0.0:
+        raise ValueError("corridor_step_m must be positive")
+    footprint.validate()
+    for costmap in costmaps:
+        costmap.validate()
+
+    evaluations: list[CorridorDistanceEvaluation] = []
+    selected_goal: Pose2DGoal | None = None
+    distance_m = desired_distance_m
+    while distance_m + 1e-9 >= min_distance_m:
+        candidate = Pose2DGoal(
+            home.x_m + distance_m * cos(home.yaw_rad),
+            home.y_m + distance_m * sin(home.yaw_rad),
+            home.yaw_rad,
+        )
+        failures: list[FootprintBlockage] = []
+        for costmap_index, costmap in enumerate(costmaps):
+            failure = first_forward_corridor_blockage(
+                costmap,
+                costmap_index,
+                home,
+                distance_m,
+                corridor_step_m,
+                footprint,
+                lethal_cost_threshold,
+                allow_unknown,
+            )
+            if failure is not None:
+                failures.append(failure)
+        clear = not failures
+        evaluations.append(CorridorDistanceEvaluation(distance_m=distance_m, clear=clear, failures=tuple(failures)))
+        if clear:
+            selected_goal = candidate
+            break
+        distance_m -= search_step_m
+
+    return CorridorClearanceReport(
+        desired_distance_m=desired_distance_m,
+        min_distance_m=min_distance_m,
+        selected_goal=selected_goal,
+        evaluations=tuple(evaluations),
+    )
+
+
 def is_forward_corridor_clear(
     costmap: Costmap2D,
     home: Pose2DGoal,
@@ -257,6 +350,42 @@ def is_forward_corridor_clear(
         if not is_footprint_pose_clear(costmap, pose, footprint, lethal_cost_threshold, allow_unknown):
             return False
     return True
+
+
+def first_forward_corridor_blockage(
+    costmap: Costmap2D,
+    costmap_index: int,
+    home: Pose2DGoal,
+    distance_m: float,
+    corridor_step_m: float,
+    footprint: RectangularFootprint,
+    lethal_cost_threshold: int,
+    allow_unknown: bool,
+) -> FootprintBlockage | None:
+    if distance_m < 0.0:
+        raise ValueError("distance_m must be non-negative")
+    if corridor_step_m <= 0.0:
+        raise ValueError("corridor_step_m must be positive")
+    steps = max(1, int(ceil(distance_m / corridor_step_m)))
+    for step in range(1, steps + 1):
+        travel_m = min(distance_m, step * corridor_step_m)
+        pose = Pose2DGoal(
+            home.x_m + travel_m * cos(home.yaw_rad),
+            home.y_m + travel_m * sin(home.yaw_rad),
+            home.yaw_rad,
+        )
+        failure = first_footprint_pose_blockage(
+            costmap,
+            costmap_index,
+            pose,
+            travel_m,
+            footprint,
+            lethal_cost_threshold,
+            allow_unknown,
+        )
+        if failure is not None:
+            return failure
+    return None
 
 
 def is_footprint_pose_clear(
@@ -292,6 +421,94 @@ def is_footprint_pose_clear(
                 if not _costmap_cell_clear(costmap, mx, my, lethal_cost_threshold, allow_unknown):
                     return False
     return True
+
+
+def first_footprint_pose_blockage(
+    costmap: Costmap2D,
+    costmap_index: int,
+    pose: Pose2DGoal,
+    travel_m: float,
+    footprint: RectangularFootprint,
+    lethal_cost_threshold: int,
+    allow_unknown: bool,
+) -> FootprintBlockage | None:
+    costmap.validate()
+    footprint.validate()
+    cos_yaw = cos(pose.yaw_rad)
+    sin_yaw = sin(pose.yaw_rad)
+    cell_half_diagonal_m = (2.0**0.5) * costmap.resolution_m * 0.5
+    conservative_half_length_m = footprint.padded_half_length_m + cell_half_diagonal_m
+    conservative_half_width_m = footprint.padded_half_width_m + cell_half_diagonal_m
+    radius_m = (conservative_half_length_m**2 + conservative_half_width_m**2) ** 0.5
+    center = _world_to_map(costmap, pose.x_m, pose.y_m)
+    if center is None:
+        return FootprintBlockage(
+            costmap_index=costmap_index,
+            travel_m=travel_m,
+            pose=pose,
+            cell_x=None,
+            cell_y=None,
+            cell_value=None,
+            cell_world_x_m=None,
+            cell_world_y_m=None,
+            longitudinal_m=None,
+            lateral_m=None,
+            reason="footprint center is outside costmap",
+        )
+    radius_cells = int(ceil(radius_m / costmap.resolution_m))
+    center_x, center_y = center
+    for my in range(center_y - radius_cells, center_y + radius_cells + 1):
+        for mx in range(center_x - radius_cells, center_x + radius_cells + 1):
+            world = _map_to_world(costmap, mx, my)
+            if world is None:
+                return FootprintBlockage(
+                    costmap_index=costmap_index,
+                    travel_m=travel_m,
+                    pose=pose,
+                    cell_x=mx,
+                    cell_y=my,
+                    cell_value=None,
+                    cell_world_x_m=None,
+                    cell_world_y_m=None,
+                    longitudinal_m=None,
+                    lateral_m=None,
+                    reason="footprint extends outside costmap",
+                )
+            dx = world[0] - pose.x_m
+            dy = world[1] - pose.y_m
+            longitudinal_m = cos_yaw * dx + sin_yaw * dy
+            lateral_m = -sin_yaw * dx + cos_yaw * dy
+            if abs(longitudinal_m) <= conservative_half_length_m and abs(lateral_m) <= conservative_half_width_m:
+                value = int(costmap.data[my * costmap.width + mx])
+                if value < 0 and not allow_unknown:
+                    return FootprintBlockage(
+                        costmap_index=costmap_index,
+                        travel_m=travel_m,
+                        pose=pose,
+                        cell_x=mx,
+                        cell_y=my,
+                        cell_value=value,
+                        cell_world_x_m=world[0],
+                        cell_world_y_m=world[1],
+                        longitudinal_m=longitudinal_m,
+                        lateral_m=lateral_m,
+                        reason="unknown cell inside footprint",
+                    )
+                if value >= lethal_cost_threshold:
+                    return FootprintBlockage(
+                        costmap_index=costmap_index,
+                        travel_m=travel_m,
+                        pose=pose,
+                        cell_x=mx,
+                        cell_y=my,
+                        cell_value=value,
+                        cell_world_x_m=world[0],
+                        cell_world_y_m=world[1],
+                        longitudinal_m=longitudinal_m,
+                        lateral_m=lateral_m,
+                        reason="lethal or inflated cell inside footprint",
+                    )
+    return None
 
 
 def _world_to_map(costmap: Costmap2D, x_m: float, y_m: float) -> tuple[int, int] | None:

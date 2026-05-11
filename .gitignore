@@ -80,6 +80,9 @@ data/**/*.bt
 data/**/*.npy
 data/**/*.npz
 
+# Downloaded model archives can exceed GitHub's normal file size limits.
+isaac_ros_assets/models/**/*.tar.gz
+
 # DepthAI and hardware crash dumps
 crashdumps/
 depthai_crashdumps/

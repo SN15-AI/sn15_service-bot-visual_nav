@@ -143,14 +143,15 @@ class VslamGateState:
             linear_speed_mps = distance_m / dt_s
             angular_speed_radps = yaw_delta_rad / dt_s
             if distance_m > self.config.max_valid_position_jump_m:
-                self.consecutive_valid = 0
-                return GateDecision(False, False, f"odometry position jump rejected: {distance_m:.3f}m", q_norm, 0)
+                return self._reject_transient_outlier(f"odometry position jump rejected: {distance_m:.3f}m", q_norm)
             if linear_speed_mps > self.config.max_valid_linear_speed_mps:
-                self.consecutive_valid = 0
-                return GateDecision(False, False, f"odometry linear speed implausible: {linear_speed_mps:.3f}m/s", q_norm, 0)
+                return self._reject_transient_outlier(
+                    f"odometry linear speed implausible: {linear_speed_mps:.3f}m/s", q_norm
+                )
             if angular_speed_radps > self.config.max_valid_angular_speed_radps:
-                self.consecutive_valid = 0
-                return GateDecision(False, False, f"odometry angular speed implausible: {angular_speed_radps:.3f}rad/s", q_norm, 0)
+                return self._reject_transient_outlier(
+                    f"odometry angular speed implausible: {angular_speed_radps:.3f}rad/s", q_norm
+                )
         self.consecutive_valid += 1
         self.last_valid_wall_s = now_wall_s
         self.last_valid_ros_s = stamp_to_seconds(msg.header.stamp)
@@ -159,6 +160,10 @@ class VslamGateState:
         self.last_valid_yaw_rad = yaw_rad
         ready = self.consecutive_valid >= self.config.required_consecutive_valid
         return GateDecision(True, ready, "valid", q_norm, self.consecutive_valid)
+
+    def _reject_transient_outlier(self, reason: str, q_norm: float) -> GateDecision:
+        ready = self.consecutive_valid >= self.config.required_consecutive_valid
+        return GateDecision(False, ready, reason, q_norm, self.consecutive_valid)
 
 
 def yaw_from_quaternion(q) -> float:

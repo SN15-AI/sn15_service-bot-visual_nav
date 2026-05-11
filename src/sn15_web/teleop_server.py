@@ -37,7 +37,7 @@ from sn15_drive.four_inch_canalyst import (
     send_repeated_frame,
     twist_to_rpm,
 )
-from sn15_mapping.canonical_map import MapAlignment, export_canonical_map
+from sn15_mapping.canonical_map import CanonicalUpdateConfig, MapAlignment, bootstrap_canonical_from_run_map_update, export_canonical_map
 from sn15_mapping.calibration import CameraIntrinsics, intrinsics_from_calibration_json
 from sn15_mapping.depth_projector import DepthProjectionConfig, DepthProjectionResult, DepthToGridProjector
 from sn15_mapping.map_annotations import (
@@ -53,6 +53,7 @@ from sn15_mapping.map_annotations import (
     save_annotations,
     suggest_path_preview,
 )
+from sn15_mapping.run_map_updater import RunMapUpdateConfig, complete_run_map_update, update_map_from_run_events
 from sn15_navigation.controller import VelocityCommand
 from sn15_navigation.occupancy_grid import FREE, OCCUPIED, UNKNOWN, GridCell, OccupancyGrid
 
@@ -76,6 +77,7 @@ class WebTeleopConfig:
     arm_token: str = ""
     drive_confirm: str = ""
     survey_root: str = "data/runs/web_surveys"
+    run_root: str = "data/runs"
     canonical_map_dir: str = "data/maps/current"
     autonomous_navigation: bool = False
     navigation_confirm: str = ""
@@ -1731,7 +1733,10 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
 
     @app.get("/api/maps")
     async def maps() -> JSONResponse:
-        return JSONResponse({"maps": list_generated_maps(Path(config.survey_root))})
+        maps = list_generated_maps(Path(config.survey_root))
+        maps.extend(list_run_map_updates(Path(config.run_root)))
+        maps.sort(key=lambda item: float(item.get("generated_time_s") or 0.0), reverse=True)
+        return JSONResponse({"maps": maps})
 
     @app.get("/api/vslam/diagnostics")
     async def vslam_diagnostics() -> JSONResponse:
@@ -1786,6 +1791,77 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
         if not report_path.exists():
             return JSONResponse({"error": "map report not found"}, status_code=404)
         return JSONResponse(json.loads(report_path.read_text(encoding="utf-8")))
+
+    @app.get("/api/run-map-updates/{run_name}/image")
+    async def run_map_update_image(run_name: str) -> FileResponse:
+        path = _safe_survey_dir(Path(config.run_root), run_name) / "map_update" / "run_map_update.png"
+        if not path.exists():
+            return FileResponse(STATIC_DIR / "missing-map.png", status_code=404)
+        return FileResponse(path)
+
+    @app.get("/api/run-map-updates/{run_name}/report")
+    async def run_map_update_report(run_name: str) -> JSONResponse:
+        report_path = _safe_survey_dir(Path(config.run_root), run_name) / "map_update" / "run_map_update_report.json"
+        if not report_path.exists():
+            return JSONResponse({"error": "run map update report not found"}, status_code=404)
+        return JSONResponse(json.loads(report_path.read_text(encoding="utf-8")))
+
+    @app.post("/api/run-map-updates/{run_name}/promote")
+    async def promote_run_map_update(run_name: str, payload: dict[str, Any] | None = None) -> JSONResponse:
+        payload = payload or {}
+        run_dir = _safe_survey_dir(Path(config.run_root), run_name)
+        try:
+            result = complete_run_map_update(
+                run_dir,
+                canonical_dir=Path(config.canonical_map_dir),
+                update_config=RunMapUpdateConfig(
+                    resolution_m=float(payload.get("resolution_m", 0.05)),
+                    scan_stride=int(payload.get("scan_stride", 1)),
+                ),
+                promotion_config=CanonicalUpdateConfig(
+                    min_used_scans=int(payload.get("min_used_scans", 10)),
+                    min_evidence_cells=int(payload.get("min_evidence_cells", 100)),
+                    min_trajectory_length_m=float(payload.get("min_trajectory_length_m", 0.05)),
+                    min_nonzero_command_samples=int(payload.get("min_nonzero_command_samples", 3)),
+                    min_real_drive_command_samples=int(payload.get("min_real_drive_command_samples", 3)),
+                    min_imu_samples=int(payload.get("min_imu_samples", 10)),
+                    min_active_imu_samples=int(payload.get("min_active_imu_samples", 3)),
+                ),
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(result)
+
+    @app.post("/api/run-map-updates/{run_name}/bootstrap-canonical")
+    async def bootstrap_run_map_update(run_name: str, payload: dict[str, Any] | None = None) -> JSONResponse:
+        payload = payload or {}
+        run_dir = _safe_survey_dir(Path(config.run_root), run_name)
+        try:
+            if not (run_dir / "map_update" / "run_map_update_report.json").exists():
+                update_map_from_run_events(
+                    run_dir,
+                    run_dir / "map_update",
+                    RunMapUpdateConfig(
+                        resolution_m=float(payload.get("resolution_m", 0.05)),
+                        scan_stride=int(payload.get("scan_stride", 1)),
+                    ),
+                )
+            report = bootstrap_canonical_from_run_map_update(
+                run_dir,
+                Path(config.canonical_map_dir),
+                config=CanonicalUpdateConfig(
+                    min_used_scans=int(payload.get("min_used_scans", 10)),
+                    min_evidence_cells=int(payload.get("min_evidence_cells", 100)),
+                    min_trajectory_length_m=float(payload.get("min_trajectory_length_m", 1.0)),
+                    min_nonzero_command_samples=int(payload.get("min_nonzero_command_samples", 3)),
+                    min_real_drive_command_samples=int(payload.get("min_real_drive_command_samples", 3)),
+                    min_imu_samples=int(payload.get("min_imu_samples", 10)),
+                    min_active_imu_samples=int(payload.get("min_active_imu_samples", 3)),
+                ),
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"canonical_bootstrap": asdict(report)})
 
     @app.get("/api/canonical-map")
     async def canonical_map() -> JSONResponse:
@@ -2077,6 +2153,8 @@ def list_generated_maps(survey_root: Path) -> list[dict[str, Any]]:
         maps.append(
             {
                 "survey_name": survey_dir.name,
+                "map_kind": "floor_map",
+                "display_name": survey_dir.name,
                 "survey_dir": str(survey_dir),
                 "image_url": f"/api/maps/{survey_dir.name}/image",
                 "report_url": f"/api/maps/{survey_dir.name}/report",
@@ -2089,6 +2167,41 @@ def list_generated_maps(survey_root: Path) -> list[dict[str, Any]]:
                 "estimated_loop_closure_error_m": report.get("estimated_loop_closure_error_m"),
                 "map_width_px": report.get("map_width_px"),
                 "map_height_px": report.get("map_height_px"),
+            }
+        )
+    return maps
+
+
+def list_run_map_updates(run_root: Path) -> list[dict[str, Any]]:
+    if not run_root.exists():
+        return []
+    maps: list[dict[str, Any]] = []
+    for run_dir in sorted((path for path in run_root.iterdir() if path.is_dir()), key=lambda path: path.stat().st_mtime, reverse=True):
+        map_path = run_dir / "map_update" / "run_map_update.png"
+        report_path = run_dir / "map_update" / "run_map_update_report.json"
+        if not map_path.exists():
+            continue
+        report = _read_json_if_exists(report_path)
+        maps.append(
+            {
+                "survey_name": run_dir.name,
+                "map_kind": "run_update",
+                "display_name": f"{run_dir.name} evidence",
+                "survey_dir": str(run_dir),
+                "image_url": f"/api/run-map-updates/{run_dir.name}/image",
+                "report_url": f"/api/run-map-updates/{run_dir.name}/report",
+                "generated_time_s": map_path.stat().st_mtime,
+                "duration_s": None,
+                "frame_counts": {},
+                "processed_depth_frames": None,
+                "occupied_points": report.get("occupied_cells"),
+                "trajectory_length_m": None,
+                "estimated_loop_closure_error_m": None,
+                "map_width_px": report.get("width_px"),
+                "map_height_px": report.get("height_px"),
+                "used_scans": report.get("used_scans"),
+                "free_cells": report.get("free_cells"),
+                "occupied_cells": report.get("occupied_cells"),
             }
         )
     return maps
@@ -2504,6 +2617,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--arm-token", default="")
     parser.add_argument("--drive-confirm", default="")
     parser.add_argument("--survey-root", default="data/runs/web_surveys")
+    parser.add_argument("--run-root", default="data/runs")
     parser.add_argument("--canonical-map-dir", default="data/maps/current")
     parser.add_argument("--enable-autonomous-navigation", dest="autonomous_navigation", action="store_true")
     parser.add_argument("--navigation-confirm", default="")

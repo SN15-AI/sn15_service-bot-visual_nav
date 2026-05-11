@@ -1215,22 +1215,23 @@
           grid.innerHTML = "";
           for (const item of maps) {
             const card = document.createElement("article");
-            const isCurrent = item.survey_name === currentSurvey;
+            const isRunUpdate = item.map_kind === "run_update";
+            const isCurrent = !isRunUpdate && item.survey_name === currentSurvey;
             card.className = isCurrent ? "map-card current" : "map-card";
             const loop = item.estimated_loop_closure_error_m == null ? "n/a" : `${item.estimated_loop_closure_error_m.toFixed(2)} m`;
             const length = item.trajectory_length_m == null ? "n/a" : `${item.trajectory_length_m.toFixed(2)} m`;
             const duration = item.duration_s == null ? "n/a" : `${item.duration_s.toFixed(1)} s`;
-            card.innerHTML = `
-              <div class="label-row"><strong>${item.survey_name}</strong><span>${isCurrent ? '<span class="badge">CURRENT</span>' : ''} <a href="${item.report_url}" target="_blank" rel="noreferrer">report</a></span></div>
-              <img class="generated-map-thumb" data-title="${item.survey_name}" data-src="${item.image_url}?t=${Date.now()}" src="${item.image_url}?t=${Date.now()}" alt="Generated floor map ${item.survey_name}" />
-              <div class="metrics">
-                <div class="metric"><span>Duration</span><strong>${duration}</strong></div>
-                <div class="metric"><span>Trajectory</span><strong>${length}</strong></div>
-                <div class="metric"><span>Loop error</span><strong>${loop}</strong></div>
-                <div class="metric"><span>Depth frames</span><strong>${item.processed_depth_frames || "n/a"}</strong></div>
-                <div class="metric"><span>Occupied points</span><strong>${item.occupied_points || "n/a"}</strong></div>
-                <div class="metric"><span>Output</span><strong>${item.survey_dir}</strong></div>
-              </div>
+            const title = item.display_name || item.survey_name;
+            const scanMetric = isRunUpdate
+              ? `<div class="metric"><span>Used scans</span><strong>${item.used_scans || "n/a"}</strong></div>
+                 <div class="metric"><span>Free cells</span><strong>${item.free_cells || "n/a"}</strong></div>`
+              : `<div class="metric"><span>Depth frames</span><strong>${item.processed_depth_frames || "n/a"}</strong></div>
+                 <div class="metric"><span>Occupied points</span><strong>${item.occupied_points || "n/a"}</strong></div>`;
+            const actions = isRunUpdate ? `
+              <div class="alignment-grid">
+                <button data-action="promote-run" data-run="${item.survey_name}">Verify + Promote</button>
+                <button data-action="bootstrap-run" data-run="${item.survey_name}">Make Canonical</button>
+              </div>` : `
               <div class="alignment-grid">
                 <label>Rotate deg<input data-field="rotation_deg" type="number" step="1" value="0"></label>
                 <label>Scale<input data-field="scale" type="number" step="0.05" value="1"></label>
@@ -1238,7 +1239,18 @@
                 <label>Origin X<input data-field="origin_x_m" type="number" step="0.05" value="0"></label>
                 <label>Origin Y<input data-field="origin_y_m" type="number" step="0.05" value="0"></label>
                 <button data-action="canonical" data-survey="${item.survey_name}">Set Current</button>
+              </div>`;
+            card.innerHTML = `
+              <div class="label-row"><strong>${title}</strong><span>${isCurrent ? '<span class="badge">CURRENT</span>' : ''}${isRunUpdate ? '<span class="badge">RUN EVIDENCE</span>' : ''} <a href="${item.report_url}" target="_blank" rel="noreferrer">report</a></span></div>
+              <img class="generated-map-thumb" data-title="${title}" data-src="${item.image_url}?t=${Date.now()}" src="${item.image_url}?t=${Date.now()}" alt="Generated map ${title}" />
+              <div class="metrics">
+                <div class="metric"><span>Duration</span><strong>${duration}</strong></div>
+                <div class="metric"><span>Trajectory</span><strong>${length}</strong></div>
+                <div class="metric"><span>Loop error</span><strong>${loop}</strong></div>
+                ${scanMetric}
+                <div class="metric"><span>Output</span><strong>${item.survey_dir}</strong></div>
               </div>
+              ${actions}
             `;
             grid.appendChild(card);
           }
@@ -1248,8 +1260,71 @@
           for (const button of document.querySelectorAll("button[data-action='canonical']")) {
             button.addEventListener("click", () => exportCanonicalMap(button));
           }
+          for (const button of document.querySelectorAll("button[data-action='promote-run']")) {
+            button.addEventListener("click", () => promoteRunMapUpdate(button));
+          }
+          for (const button of document.querySelectorAll("button[data-action='bootstrap-run']")) {
+            button.addEventListener("click", () => bootstrapRunMapUpdate(button));
+          }
         } catch (error) {
           grid.innerHTML = `<div class="notice warn">Failed to load maps: ${error}</div>`;
+        }
+      }
+
+      async function promoteRunMapUpdate(button) {
+        button.disabled = true;
+        const previous = button.textContent;
+        button.textContent = "Verifying...";
+        try {
+          const response = await fetch(`/api/run-map-updates/${button.dataset.run}/promote`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({})
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || response.statusText);
+          const promotion = payload.canonical_promotion || {};
+          if (!promotion.promoted) {
+            const failures = promotion.validation && promotion.validation.failures ? promotion.validation.failures.join("; ") : "quality gates rejected this update";
+            alert(`Map update was not promoted: ${failures}`);
+          } else {
+            alert(`Canonical map updated from ${button.dataset.run}.`);
+          }
+          await loadMaps();
+        } catch (error) {
+          alert(`Failed to promote run map update: ${error}`);
+        } finally {
+          button.disabled = false;
+          button.textContent = previous;
+        }
+      }
+
+      async function bootstrapRunMapUpdate(button) {
+        if (!confirm("Replace the current canonical map with this validated run evidence map? The previous canonical map will be archived.")) return;
+        button.disabled = true;
+        const previous = button.textContent;
+        button.textContent = "Validating...";
+        try {
+          const response = await fetch(`/api/run-map-updates/${button.dataset.run}/bootstrap-canonical`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({})
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || response.statusText);
+          const bootstrap = payload.canonical_bootstrap || {};
+          if (!bootstrap.bootstrapped) {
+            const failures = bootstrap.validation && bootstrap.validation.failures ? bootstrap.validation.failures.join("; ") : "quality gates rejected this bootstrap";
+            alert(`Canonical map was not replaced: ${failures}`);
+          } else {
+            alert(`Canonical map replaced from ${button.dataset.run}.`);
+          }
+          await loadMaps();
+        } catch (error) {
+          alert(`Failed to bootstrap canonical map: ${error}`);
+        } finally {
+          button.disabled = false;
+          button.textContent = previous;
         }
       }
 
