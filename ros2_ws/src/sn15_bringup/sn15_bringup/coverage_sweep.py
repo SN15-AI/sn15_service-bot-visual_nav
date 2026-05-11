@@ -47,6 +47,8 @@ class CoverageSweepNode(Node):
         self.declare_parameter("min_turn_clearance_m", 0.45, dynamic)
         self.declare_parameter("min_front_obstacle_bins", 5)
         self.declare_parameter("min_turn_obstacle_bins", 5)
+        self.declare_parameter("turn_until_front_clear", True)
+        self.declare_parameter("min_clear_turn_angle_rad", 0.25, dynamic)
         self.declare_parameter("max_turn_duration_s", 22.0, dynamic)
         self.declare_parameter("min_turn_progress_duration_s", 2.5, dynamic)
         self.declare_parameter("min_turn_progress_yaw_rad", 0.08, dynamic)
@@ -71,7 +73,7 @@ class CoverageSweepNode(Node):
         self.declare_parameter("max_depth_health_age_s", 0.75, dynamic)
         self.declare_parameter("max_imu_age_s", 0.5, dynamic)
         self.declare_parameter("drive_ack_grace_s", 0.5, dynamic)
-        self.declare_parameter("safety_filter_grace_s", 1.0, dynamic)
+        self.declare_parameter("safety_filter_grace_s", 5.0, dynamic)
         self.declare_parameter("safety_startup_grace_s", 3.0, dynamic)
         self.declare_parameter("period_s", 0.05, dynamic)
         self.declare_parameter("shutdown_on_terminal_state", False)
@@ -90,6 +92,8 @@ class CoverageSweepNode(Node):
             min_turn_clearance_m=float(self.get_parameter("min_turn_clearance_m").value),
             min_front_obstacle_bins=int(self.get_parameter("min_front_obstacle_bins").value),
             min_turn_obstacle_bins=int(self.get_parameter("min_turn_obstacle_bins").value),
+            turn_until_front_clear=bool(self.get_parameter("turn_until_front_clear").value),
+            min_clear_turn_angle_rad=float(self.get_parameter("min_clear_turn_angle_rad").value),
             max_turn_duration_s=float(self.get_parameter("max_turn_duration_s").value),
             min_turn_progress_duration_s=float(self.get_parameter("min_turn_progress_duration_s").value),
             min_turn_progress_yaw_rad=float(self.get_parameter("min_turn_progress_yaw_rad").value),

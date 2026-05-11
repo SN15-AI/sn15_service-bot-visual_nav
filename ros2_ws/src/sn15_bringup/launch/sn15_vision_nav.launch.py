@@ -54,6 +54,8 @@ def generate_launch_description() -> LaunchDescription:
     drive_confirm = LaunchConfiguration("drive_confirm")
     enable_round_trip_mission = LaunchConfiguration("enable_round_trip_mission")
     mission_confirm = LaunchConfiguration("mission_confirm")
+    enable_exploration_mission = LaunchConfiguration("enable_exploration_mission")
+    exploration_confirm = LaunchConfiguration("exploration_confirm")
     use_rviz = LaunchConfiguration("use_rviz")
     enable_run_recorder = LaunchConfiguration("enable_run_recorder")
     recorder_output_dir = LaunchConfiguration("recorder_output_dir")
@@ -560,6 +562,52 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
+    exploration_mission = Node(
+        package="sn15_bringup",
+        executable="sn15_exploration_mission",
+        name="sn15_exploration_mission",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_exploration_mission,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "enabled": enable_exploration_mission,
+                "confirm": exploration_confirm,
+                "auto_start": True,
+                "frame_id": "odom",
+                "action_server": "navigate_to_pose",
+                "planner_period_s": 1.0,
+                "server_timeout_s": 10.0,
+                "max_goals": 30,
+                "require_vslam_ready": True,
+                "vslam_timeout_s": 2.0,
+                "require_navigation_supervisor_ready": True,
+                "navigation_supervisor_timeout_s": 2.0,
+                "pose_timeout_s": 1.0,
+                "costmap_timeout_s": 2.0,
+                "min_goal_distance_m": 0.45,
+                "max_goal_distance_m": 3.0,
+                "frontier_min_cluster_cells": 3,
+                "free_cost_threshold": 40,
+                "max_traversable_cost": 180,
+                "lethal_cost_threshold": 253,
+                "failed_goal_radius_m": 0.35,
+                "footprint_half_length_m": 0.30,
+                "footprint_half_width_m": 0.225,
+                "footprint_padding_m": 0.04,
+            }
+        ],
+    )
+
     navigation_supervisor = Node(
         package="sn15_bringup",
         executable="sn15_navigation_supervisor",
@@ -681,9 +729,11 @@ def generate_launch_description() -> LaunchDescription:
                 "min_turn_clearance_m": 0.45,
                 "min_front_obstacle_bins": 5,
                 "min_turn_obstacle_bins": 5,
+                "turn_until_front_clear": True,
+                "min_clear_turn_angle_rad": 0.25,
                 "max_depth_health_age_s": 0.75,
                 "drive_ack_grace_s": 0.5,
-                "safety_filter_grace_s": 1.0,
+                "safety_filter_grace_s": 5.0,
                 "safety_startup_grace_s": 3.0,
                 "max_turn_duration_s": 22.0,
                 "min_turn_progress_duration_s": 2.5,
@@ -739,6 +789,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("drive_confirm", default_value=""),
             DeclareLaunchArgument("enable_round_trip_mission", default_value="False"),
             DeclareLaunchArgument("mission_confirm", default_value=""),
+            DeclareLaunchArgument("enable_exploration_mission", default_value="False"),
+            DeclareLaunchArgument("exploration_confirm", default_value=""),
             DeclareLaunchArgument("use_rviz", default_value="False"),
             DeclareLaunchArgument("enable_run_recorder", default_value="False"),
             DeclareLaunchArgument("recorder_output_dir", default_value="data/runs/ros_blackbox"),
@@ -822,6 +874,7 @@ def generate_launch_description() -> LaunchDescription:
                                     navigation_supervisor,
                                     learned_freespace_scan,
                                     round_trip_mission,
+                                    exploration_mission,
                                     run_recorder,
                                     mapping_sweep,
                                     TimerAction(

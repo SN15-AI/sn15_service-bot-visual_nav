@@ -120,6 +120,26 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("slowdown_ratio: 0.60", nav2_text)
         self.assertIn("topic: /oak/rgbd/scan", nav2_text)
 
+    def test_nav2_exploration_uses_production_bt_and_unknown_aware_costmap(self) -> None:
+        launch_text = LAUNCH_FILE.read_text()
+        nav2_text = NAV2_CONFIG.read_text()
+        setup_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "setup.py").read_text()
+        bt_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "behavior_trees" / "sn15_replanning_with_backtrack.xml").read_text()
+
+        self.assertIn("sn15_replanning_with_backtrack.xml", setup_text)
+        self.assertIn("sn15_replanning_with_backtrack.xml", nav2_text)
+        self.assertIn("behavior_plugins: [backup, wait]", nav2_text)
+        self.assertIn("plugin: nav2_behaviors/BackUp", nav2_text)
+        self.assertIn("track_unknown_space: true", nav2_text)
+        self.assertIn('executable="sn15_exploration_mission"', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_exploration_mission", default_value="False")', launch_text)
+        self.assertIn('DeclareLaunchArgument("exploration_confirm", default_value="")', launch_text)
+        self.assertIn('"confirm": exploration_confirm', launch_text)
+        self.assertIn('"frontier_min_cluster_cells": 3', launch_text)
+        self.assertIn("exploration_mission,", launch_text)
+        self.assertIn('<BackUp backup_dist="0.30" backup_speed="0.035" time_allowance="12"/>', bt_text)
+        self.assertNotIn("<Spin", bt_text)
+
     def test_coverage_sweep_uses_nav2_velocity_smoother_before_collision_monitor(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
         package_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "package.xml").read_text()
@@ -176,7 +196,10 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"turn_on_segment_distance": False', launch_text)
         self.assertIn('"min_front_clearance_m": 0.80', launch_text)
         self.assertIn('"min_turn_clearance_m": 0.45', launch_text)
+        self.assertIn('"turn_until_front_clear": True', launch_text)
+        self.assertIn('"min_clear_turn_angle_rad": 0.25', launch_text)
         self.assertIn('"max_depth_health_age_s": 0.75', launch_text)
+        self.assertIn('"safety_filter_grace_s": 5.0', launch_text)
         self.assertIn('"escape_reverse_enabled": True', launch_text)
         self.assertIn('"escape_after_short_turns": 3', launch_text)
         self.assertIn('"escape_reverse_distance_m": 0.35', launch_text)

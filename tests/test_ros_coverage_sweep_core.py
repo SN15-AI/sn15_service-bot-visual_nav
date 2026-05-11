@@ -247,6 +247,70 @@ class CoverageSweepCoreTests(TestCase):
         self.assertAlmostEqual(state.total_distance_m, 0.9)
         self.assertAlmostEqual(state.turn_distance_m, 0.2)
 
+    def test_turn_completes_early_when_front_sector_is_clear(self) -> None:
+        config = CoverageSweepConfig(turn_until_front_clear=True, min_clear_turn_angle_rad=0.25)
+        state = CoverageSweepState(
+            mode="turn",
+            target_yaw_rad=math.pi / 2.0,
+            turn_started_elapsed_s=1.0,
+            turn_start_yaw_rad=0.0,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(0.0, 0.0, 0.32),
+            clearance=SectorClearance(
+                front_m=1.4,
+                left_m=0.8,
+                right_m=0.7,
+                observed_min_m=0.7,
+                observed_bin_count=20,
+                front_blocked_bin_count=0,
+            ),
+            elapsed_s=2.0,
+            config=config,
+            imu_turn_motion_rad=0.32,
+        )
+
+        self.assertEqual(reason, "front_clear_turn_complete")
+        self.assertEqual(state.mode, "forward")
+        self.assertEqual(linear, 0.0)
+        self.assertEqual(angular, 0.0)
+
+    def test_turn_continues_until_minimum_clear_turn_angle(self) -> None:
+        config = CoverageSweepConfig(turn_until_front_clear=True, min_clear_turn_angle_rad=0.25)
+        state = CoverageSweepState(
+            mode="turn",
+            target_yaw_rad=math.pi / 2.0,
+            turn_started_elapsed_s=1.0,
+            turn_start_yaw_rad=0.0,
+            last_x_m=0.0,
+            last_y_m=0.0,
+        )
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(0.0, 0.0, 0.12),
+            clearance=SectorClearance(
+                front_m=1.4,
+                left_m=0.8,
+                right_m=0.7,
+                observed_min_m=0.7,
+                observed_bin_count=20,
+                front_blocked_bin_count=0,
+            ),
+            elapsed_s=2.0,
+            config=config,
+            imu_turn_motion_rad=0.12,
+        )
+
+        self.assertEqual(reason, "turning")
+        self.assertEqual(state.mode, "turn")
+        self.assertEqual(linear, 0.0)
+        self.assertGreater(angular, 0.0)
+
     def test_turn_no_progress_faults_before_long_spin(self) -> None:
         config = CoverageSweepConfig(
             max_turn_duration_s=14.0,
@@ -563,6 +627,23 @@ class CoverageSweepCoreTests(TestCase):
         self.assertEqual(linear, 0.0)
         self.assertEqual(angular, 0.0)
         self.assertEqual(state.mode, "done")
+
+    def test_finishes_cleanly_on_duration_cap(self) -> None:
+        state = CoverageSweepState(mode="forward", segment_start=SweepPose(0.0, 0.0, 0.0), last_x_m=0.0, last_y_m=0.0)
+
+        state, linear, angular, reason = update_coverage_sweep(
+            state,
+            pose=SweepPose(0.02, 0.0, 0.0),
+            clearance=SectorClearance(front_m=2.0, left_m=1.0, right_m=1.0, observed_min_m=1.0, observed_bin_count=20),
+            elapsed_s=11.0,
+            config=CoverageSweepConfig(max_duration_s=10.0),
+        )
+
+        self.assertEqual(reason, "duration_cap")
+        self.assertEqual(linear, 0.0)
+        self.assertEqual(angular, 0.0)
+        self.assertEqual(state.mode, "done")
+        self.assertEqual(state.fault, "")
 
     def test_open_floor_with_no_obstacle_height_returns_can_move(self) -> None:
         config = CoverageSweepConfig()

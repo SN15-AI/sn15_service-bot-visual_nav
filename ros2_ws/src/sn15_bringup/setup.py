@@ -24,6 +24,7 @@ setup(
             [
                 "behavior_trees/sn15_abort_on_stuck.xml",
                 "behavior_trees/sn15_through_poses_abort_on_stuck.xml",
+                "behavior_trees/sn15_replanning_with_backtrack.xml",
             ],
         ),
         (f"share/{package_name}/rviz", ["rviz/sn15_live.rviz"]),
@@ -39,6 +40,7 @@ setup(
             "sn15_drive_bridge = sn15_bringup.drive_bridge:main",
             "sn15_run_recorder = sn15_bringup.run_recorder:main",
             "sn15_round_trip_mission = sn15_bringup.round_trip_mission:main",
+            "sn15_exploration_mission = sn15_bringup.exploration_mission:main",
             "sn15_safety_gate = sn15_bringup.safety_gate:main",
             "sn15_vslam_gate = sn15_bringup.vslam_gate:main",
             "sn15_navigation_supervisor = sn15_bringup.navigation_supervisor:main",

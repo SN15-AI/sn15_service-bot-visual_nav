@@ -19,6 +19,8 @@ class CoverageSweepConfig:
     side_min_angle_rad: float = 0.35
     side_max_angle_rad: float = 0.95
     yaw_tolerance_rad: float = 0.06
+    turn_until_front_clear: bool = True
+    min_clear_turn_angle_rad: float = 0.25
     max_turn_duration_s: float = 22.0
     min_turn_progress_duration_s: float = 2.5
     min_turn_progress_yaw_rad: float = 0.08
@@ -62,6 +64,8 @@ class CoverageSweepConfig:
             raise ValueError("side angle range must be within [0, pi/2]")
         if self.yaw_tolerance_rad <= 0.0:
             raise ValueError("yaw_tolerance_rad must be positive")
+        if self.min_clear_turn_angle_rad < 0.0 or self.min_clear_turn_angle_rad > self.turn_angle_rad:
+            raise ValueError("min_clear_turn_angle_rad must be in [0, turn_angle_rad]")
         if self.max_turn_duration_s <= 0.0:
             raise ValueError("max_turn_duration_s must be positive")
         if self.min_turn_progress_duration_s <= 0.0:
@@ -209,7 +213,7 @@ def update_coverage_sweep(
     if state.fault or state.mode == "done":
         return state, 0.0, 0.0, "done"
     if elapsed_s > config.max_duration_s:
-        return _fault(state, f"max duration {config.max_duration_s:.1f}s exceeded"), 0.0, 0.0, "timeout"
+        return CoverageSweepState(**{**state.__dict__, "mode": "done"}), 0.0, 0.0, "duration_cap"
 
     state = _with_distance(state, pose)
     state = _with_breadcrumb(state, pose, config)
@@ -244,8 +248,22 @@ def update_coverage_sweep(
             return _fault(state, f"turn clearance {clearance.observed_min_m:.2f}m below {config.min_turn_clearance_m:.2f}m"), 0.0, 0.0, "blocked"
         error = _normalize_angle(state.target_yaw_rad - pose.yaw_rad)
         turn_elapsed_s = elapsed_s - state.turn_started_elapsed_s
+        yaw_progress_rad = abs(_normalize_angle(pose.yaw_rad - state.turn_start_yaw_rad))
+        if (
+            config.turn_until_front_clear
+            and yaw_progress_rad >= config.min_clear_turn_angle_rad
+            and not _front_is_blocked(clearance, config)
+        ):
+            next_state = CoverageSweepState(
+                **{
+                    **state.__dict__,
+                    "mode": "forward",
+                    "segment_start": pose,
+                    "segments_completed": state.segments_completed + 1,
+                }
+            )
+            return next_state, 0.0, 0.0, "front_clear_turn_complete"
         if turn_elapsed_s >= config.min_turn_progress_duration_s:
-            yaw_progress_rad = abs(_normalize_angle(pose.yaw_rad - state.turn_start_yaw_rad))
             imu_progress_rad = (
                 max(0.0, float(imu_turn_motion_rad) - state.turn_start_imu_motion_rad)
                 if imu_turn_motion_rad is not None

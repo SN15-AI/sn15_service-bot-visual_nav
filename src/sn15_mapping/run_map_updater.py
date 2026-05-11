@@ -349,7 +349,16 @@ def _load_run_mapping_data(events_path: Path) -> tuple[list[Pose2D], list[Record
             state_payload = payload.get("state", {})
             mode = str(state_payload.get("mode") or "") if isinstance(state_payload, dict) else ""
             fault = str(state_payload.get("fault") or "") if isinstance(state_payload, dict) else ""
-            if mode in {"done", "fault"} or reason in {"distance_cap", "segment_cap", "timeout", "turn_timeout", "turn_no_progress", "vslam_turn_not_tracking", "blocked"}:
+            if mode in {"done", "fault"} or reason in {
+                "distance_cap",
+                "duration_cap",
+                "segment_cap",
+                "timeout",
+                "turn_timeout",
+                "turn_no_progress",
+                "vslam_turn_not_tracking",
+                "blocked",
+            }:
                 coverage_terminal_mode = mode
                 coverage_terminal_reason = reason
                 coverage_terminal_fault = fault

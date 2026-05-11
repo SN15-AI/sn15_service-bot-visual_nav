@@ -8,7 +8,7 @@ bt_navigator:
     global_frame: odom
     robot_base_frame: base_link
     odom_topic: /sn15_vslam_gate/odometry
-    default_nav_to_pose_bt_xml: $(find-pkg-share sn15_bringup)/behavior_trees/sn15_abort_on_stuck.xml
+    default_nav_to_pose_bt_xml: $(find-pkg-share sn15_bringup)/behavior_trees/sn15_replanning_with_backtrack.xml
     default_nav_through_poses_bt_xml: $(find-pkg-share sn15_bringup)/behavior_trees/sn15_through_poses_abort_on_stuck.xml
     bt_loop_duration: 10
     default_server_timeout: 20
@@ -113,9 +113,15 @@ behavior_server:
     costmap_topic: local_costmap/costmap_raw
     footprint_topic: local_costmap/published_footprint
     cycle_frequency: 10.0
-    behavior_plugins: [wait]
+    behavior_plugins: [backup, wait]
+    backup:
+      plugin: nav2_behaviors/BackUp
     wait:
       plugin: nav2_behaviors/Wait
+    simulate_ahead_time: 2.0
+    max_rotational_vel: 0.22
+    min_rotational_vel: 0.08
+    rotational_acc_lim: 0.35
 
 local_costmap:
   local_costmap:
@@ -164,7 +170,7 @@ global_costmap:
       width: 8
       height: 8
       resolution: 0.05
-      track_unknown_space: false
+      track_unknown_space: true
       footprint: "[[0.30, 0.225], [0.30, -0.225], [-0.30, -0.225], [-0.30, 0.225]]"
       plugins: [obstacle_layer, inflation_layer]
       obstacle_layer:
