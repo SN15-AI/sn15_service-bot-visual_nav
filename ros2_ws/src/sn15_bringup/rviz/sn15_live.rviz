@@ -1,6 +1,6 @@
 Panels:
   - Class: sn15_rviz_plugins/Safety Panel
-    Name: SN15 Safety
+    Name: SN15 Operations
   - Class: rviz_common/Displays
     Name: Displays
   - Class: rviz_common/Views
@@ -13,34 +13,81 @@ Visualization Manager:
       Plane: XY
       Reference Frame: odom
     - Class: rviz_default_plugins/TF
-      Enabled: true
+      Enabled: false
       Name: TF
     - Class: rviz_default_plugins/Path
-      Enabled: true
-      Name: VSLAM Path
+      Enabled: false
+      Name: Raw VSLAM Path
       Topic:
         Value: /visual_slam/tracking/slam_path
       Color: 25; 255; 80
       Line Width: 0.03
     - Class: rviz_default_plugins/Odometry
+      Enabled: false
+      Keep: 1
+      Name: Current Robot Pose
+      Topic:
+        Value: /sn15_vslam_gate/odometry
+      Position Tolerance: 0.01
+      Angle Tolerance: 0.01
+      Shape:
+        Alpha: 1
+        Color: 0; 220; 255
+        Head Length: 0.18
+        Head Radius: 0.08
+        Shaft Length: 0.35
+        Shaft Radius: 0.03
+        Value: Arrow
+    - Class: rviz_default_plugins/Map
       Enabled: true
-      Name: VSLAM Odom
+      Name: Static Floor Map
       Topic:
-        Value: /visual_slam/tracking/odometry
-      Shape: Arrow
-      Color: 255; 210; 0
+        Value: /sn15/static_map
+      Alpha: 0.45
+      Color Scheme: map
+      Draw Behind: true
     - Class: rviz_default_plugins/Map
-      Enabled: false
-      Name: Local Costmap
-      Topic:
-        Value: /local_costmap/costmap
-      Alpha: 0.7
-    - Class: rviz_default_plugins/Map
-      Enabled: false
+      Enabled: true
       Name: Global Costmap
       Topic:
         Value: /global_costmap/costmap
-      Alpha: 0.5
+      Alpha: 0.65
+      Color Scheme: costmap
+      Draw Behind: false
+    - Class: rviz_default_plugins/Map
+      Enabled: true
+      Name: Local Costmap
+      Topic:
+        Value: /local_costmap/costmap
+      Alpha: 0.45
+      Color Scheme: costmap
+      Draw Behind: false
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: SN15 Robot Footprint
+      Topic:
+        Value: /sn15/robot_footprint_marker
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Saved Home Footprint
+      Topic:
+        Value: /sn15/saved_home_footprint_marker
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Map
+      Enabled: false
+      Name: Nvblox Static Occupancy
+      Topic:
+        Value: /nvblox_node/static_occupancy_grid
+      Alpha: 0.35
+      Color Scheme: map
+      Draw Behind: false
     - Class: rviz_default_plugins/PointCloud2
       Enabled: true
       Name: OAK RGBD Points
@@ -50,29 +97,32 @@ Visualization Manager:
       Style: Points
     - Class: rviz_default_plugins/Image
       Enabled: true
-      Name: OAK RGB Preview
+      Name: OAK Left Camera Preview
       Topic:
-        Value: /oak/rgb/image_raw
+        Value: /oak/left/image_raw
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: OAK Depth Preview
+      Topic:
+        Value: /oak/stereo/image_raw
   Global Options:
-    Fixed Frame: odom
+    Fixed Frame: map
     Frame Rate: 30
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
     - Class: rviz_default_plugins/SetInitialPose
-    - Class: rviz_default_plugins/SetGoal
+    - Class: nav2_rviz_plugins/GoalTool
   Views:
     Current:
-      Class: rviz_default_plugins/Orbit
-      Distance: 6
+      Class: rviz_default_plugins/TopDownOrtho
       Focal Point:
-        X: 6
-        Y: 2
+        X: 0
+        Y: 0
         Z: 0
-      Pitch: 1.0
-      Target Frame: base_link
-      Yaw: 0.0
+      Scale: 20
+      Target Frame: map
 Window Geometry:
   Width: 1400
   Height: 900

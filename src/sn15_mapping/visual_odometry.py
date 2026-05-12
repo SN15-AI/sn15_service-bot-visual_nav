@@ -124,7 +124,7 @@ def estimate_visual_trajectory(
 
 
 def resample_visual_poses(poses: list[VisualPose], query_times_s: Iterable[float]):
-    from sn15_mapping.survey_mapper import Pose2D
+    from sn15_mapping.pose import Pose2D
 
     query_times = sorted(float(value) for value in query_times_s)
     if not query_times:

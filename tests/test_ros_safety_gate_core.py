@@ -7,7 +7,18 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup"))
 
-from sn15_bringup.safety_gate_core import SafetyGateConfig, clamp_velocity
+from sn15_bringup.safety_gate_core import (
+    DirectionalDepthSafetyConfig,
+    DirectionalDepthSafetyLatchConfig,
+    DirectionalDepthSafetyLatchState,
+    apply_motion_deadband,
+    apply_directional_depth_safety,
+    clamp_linear_velocity,
+    clamp_velocity,
+    scan_directional_depth_safety_state,
+    SafetyGateConfig,
+    update_directional_depth_safety_latch,
+)
 
 
 class SafetyGateCoreTests(TestCase):
@@ -29,25 +40,173 @@ class SafetyGateCoreTests(TestCase):
     def test_rejects_invalid_velocity_limits(self) -> None:
         with self.assertRaisesRegex(ValueError, "max_linear_mps"):
             SafetyGateConfig(max_linear_mps=0.0).validate()
+        with self.assertRaisesRegex(ValueError, "max_reverse_linear_mps"):
+            SafetyGateConfig(max_linear_mps=0.2, max_reverse_linear_mps=-0.1).validate()
+        with self.assertRaisesRegex(ValueError, "max_reverse_linear_mps"):
+            SafetyGateConfig(max_linear_mps=0.2, max_reverse_linear_mps=0.3).validate()
         with self.assertRaisesRegex(ValueError, "max_angular_radps"):
             SafetyGateConfig(max_angular_radps=0.0).validate()
+        with self.assertRaisesRegex(ValueError, "linear_deadband_mps"):
+            SafetyGateConfig(linear_deadband_mps=-0.01).validate()
+        with self.assertRaisesRegex(ValueError, "angular_deadband_radps"):
+            SafetyGateConfig(angular_deadband_radps=-0.01).validate()
 
     def test_clamps_velocity_symmetrically(self) -> None:
         self.assertEqual(clamp_velocity(1.0, 0.25), 0.25)
         self.assertEqual(clamp_velocity(-1.0, 0.25), -0.25)
         self.assertEqual(clamp_velocity(0.1, 0.25), 0.1)
 
-    def test_abort_on_stuck_behavior_tree_has_no_motion_recovery_actions(self) -> None:
+    def test_clamps_reverse_linear_velocity_independently(self) -> None:
+        self.assertEqual(clamp_linear_velocity(1.0, 0.25, 0.0), 0.25)
+        self.assertEqual(clamp_linear_velocity(-1.0, 0.25, 0.0), -0.0)
+        self.assertEqual(clamp_linear_velocity(-1.0, 0.25, 0.05), -0.05)
+
+    def test_motion_deadband_removes_sub_threshold_chatter(self) -> None:
+        config = SafetyGateConfig(linear_deadband_mps=0.015, angular_deadband_radps=0.06)
+
+        self.assertEqual(apply_motion_deadband(0.014, -0.059, config=config), (0.0, 0.0))
+        self.assertEqual(apply_motion_deadband(0.02, -0.08, config=config), (0.02, -0.08))
+
+    def test_directional_depth_safety_blocks_forward_but_allows_reverse_escape(self) -> None:
+        config = DirectionalDepthSafetyConfig(
+            forward_stop_distance_m=0.46,
+            forward_half_angle_rad=0.2,
+            rotation_swept_radius_m=0.45,
+            min_blocked_points=2,
+        )
+        state = scan_directional_depth_safety_state(
+            [1.0, 0.42, 0.40, 1.0],
+            angle_min=-0.15,
+            angle_increment=0.10,
+            range_min=0.12,
+            range_max=2.5,
+            config=config,
+        )
+
+        self.assertTrue(state.front_blocked)
+
+        self.assertEqual(apply_directional_depth_safety(0.10, 0.0, depth_state=state, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_directional_depth_safety(0.0, 0.15, depth_state=state, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_directional_depth_safety(-0.04, 0.0, depth_state=state, config=config), (-0.04, 0.0, False))
+
+    def test_directional_depth_safety_requires_multiple_front_points(self) -> None:
+        config = DirectionalDepthSafetyConfig(
+            forward_stop_distance_m=0.46,
+            forward_half_angle_rad=0.2,
+            min_blocked_points=2,
+            forward_corridor_half_width_m=0.2,
+        )
+        state = scan_directional_depth_safety_state(
+            [1.0, 0.42, 1.0, 1.0],
+            angle_min=-0.15,
+            angle_increment=0.10,
+            range_min=0.12,
+            range_max=2.5,
+            config=config,
+        )
+
+        self.assertFalse(state.front_blocked)
+
+    def test_directional_depth_safety_blocks_forward_corner_swept_path(self) -> None:
+        config = DirectionalDepthSafetyConfig(
+            forward_stop_distance_m=0.46,
+            forward_half_angle_rad=0.2,
+            forward_corridor_start_m=-0.05,
+            forward_corridor_stop_m=0.85,
+            forward_corridor_half_width_m=0.48,
+            min_blocked_points=2,
+        )
+        state = scan_directional_depth_safety_state(
+            [0.70, 0.62, 2.0],
+            angle_min=0.70,
+            angle_increment=0.08,
+            range_min=0.12,
+            range_max=2.5,
+            config=config,
+        )
+
+        self.assertEqual(state.blocked_points, 0)
+        self.assertEqual(state.corridor_blocked_points, 2)
+        self.assertTrue(state.front_blocked)
+        self.assertEqual(apply_directional_depth_safety(0.08, 0.20, depth_state=state, config=config), (0.0, 0.0, True))
+        self.assertEqual(state.rotation_blocked_points, 0)
+        self.assertEqual(apply_directional_depth_safety(0.0, 0.20, depth_state=state, config=config), (0.0, 0.20, False))
+        self.assertEqual(apply_directional_depth_safety(-0.04, 0.0, depth_state=state, config=config), (-0.04, 0.0, False))
+
+    def test_directional_depth_safety_blocks_rotation_inside_swept_radius(self) -> None:
+        config = DirectionalDepthSafetyConfig(
+            forward_stop_distance_m=0.46,
+            forward_half_angle_rad=0.2,
+            rotation_swept_radius_m=0.40,
+            min_blocked_points=2,
+        )
+        state = scan_directional_depth_safety_state(
+            [0.34, 0.36, 1.0],
+            angle_min=-0.05,
+            angle_increment=0.05,
+            range_min=0.12,
+            range_max=2.5,
+            config=config,
+        )
+
+        self.assertTrue(state.front_blocked)
+        self.assertEqual(state.rotation_blocked_points, 2)
+        self.assertEqual(apply_directional_depth_safety(0.0, 0.20, depth_state=state, config=config), (0.0, 0.0, True))
+
+    def test_directional_depth_latch_requires_consecutive_blocked_and_clear_scans(self) -> None:
+        config = DirectionalDepthSafetyLatchConfig(trigger_consecutive_scans=3, release_consecutive_scans=2)
+        state = DirectionalDepthSafetyLatchState()
+
+        state = update_directional_depth_safety_latch(state, raw_blocked=True, config=config)
+        self.assertFalse(state.blocked)
+        state = update_directional_depth_safety_latch(state, raw_blocked=False, config=config)
+        self.assertFalse(state.blocked)
+
+        for _ in range(3):
+            state = update_directional_depth_safety_latch(state, raw_blocked=True, config=config)
+        self.assertTrue(state.blocked)
+
+        state = update_directional_depth_safety_latch(state, raw_blocked=False, config=config)
+        self.assertTrue(state.blocked)
+        state = update_directional_depth_safety_latch(state, raw_blocked=False, config=config)
+        self.assertFalse(state.blocked)
+
+    def test_directional_depth_safety_can_use_latched_front_blocked_state(self) -> None:
+        config = DirectionalDepthSafetyConfig(
+            forward_stop_distance_m=0.46,
+            forward_half_angle_rad=0.2,
+            min_blocked_points=2,
+        )
+        raw_blocked = scan_directional_depth_safety_state(
+            [0.42, 0.40, 1.0],
+            angle_min=-0.05,
+            angle_increment=0.05,
+            range_min=0.12,
+            range_max=2.5,
+            config=config,
+        )
+
+        self.assertTrue(raw_blocked.front_blocked)
+        self.assertEqual(
+            apply_directional_depth_safety(
+                0.08,
+                0.0,
+                depth_state=raw_blocked,
+                config=config,
+                front_blocked_override=False,
+            ),
+            (0.08, 0.0, False),
+        )
+
+    def test_navigation_behavior_trees_do_not_spin_in_place_for_recovery(self) -> None:
         tree_dir = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "behavior_trees"
-        for tree_name in ("sn15_abort_on_stuck.xml", "sn15_through_poses_abort_on_stuck.xml"):
+        for tree_name in ("sn15_abort_on_stuck.xml", "sn15_through_poses_abort_on_stuck.xml", "sn15_replanning_with_backtrack.xml"):
             root = ET.parse(tree_dir / tree_name).getroot()
             tags = {element.tag for element in root.iter()}
 
             self.assertNotIn("Spin", tags)
-            self.assertNotIn("BackUp", tags)
-            self.assertNotIn("Wait", tags)
 
-    def test_nav2_params_do_not_load_motion_recovery_plugins(self) -> None:
+    def test_nav2_params_load_bounded_reverse_but_not_spin_recovery(self) -> None:
         params_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "nav2_params.yaml"
         params = yaml.safe_load(params_path.read_text())
         bt_plugins = params["bt_navigator"]["ros__parameters"]["plugin_lib_names"]
@@ -57,8 +216,8 @@ class SafetyGateCoreTests(TestCase):
         self.assertIn("nav2_spin_action_bt_node", bt_plugins)
         self.assertIn("nav2_wait_action_bt_node", bt_plugins)
         self.assertNotIn("spin", behavior_plugins)
-        self.assertNotIn("backup", behavior_plugins)
-        self.assertEqual(behavior_plugins, ["wait"])
+        self.assertIn("backup", behavior_plugins)
+        self.assertEqual(behavior_plugins, ["backup", "wait"])
 
     def test_fastdds_profile_disables_builtin_shm_transport(self) -> None:
         profile_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "fastdds_no_shm.xml"

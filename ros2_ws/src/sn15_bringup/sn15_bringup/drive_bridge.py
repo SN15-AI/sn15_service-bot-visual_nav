@@ -36,6 +36,8 @@ class DriveBridgeNode(Node):
         self.declare_parameter("drive_confirm", "")
         self.declare_parameter("max_linear_mps", 0.30)
         self.declare_parameter("max_angular_radps", 0.65)
+        self.declare_parameter("linear_deadband_mps", 0.015)
+        self.declare_parameter("angular_deadband_radps", 0.06)
         self.declare_parameter("command_timeout_s", 0.20)
         self.declare_parameter("watchdog_timeout_s", 0.35)
         self.declare_parameter("watchdog_period_s", 0.05)
@@ -67,6 +69,8 @@ class DriveBridgeNode(Node):
             drive_confirm=str(self.get_parameter("drive_confirm").value),
             max_linear_mps=float(self.get_parameter("max_linear_mps").value),
             max_angular_radps=float(self.get_parameter("max_angular_radps").value),
+            linear_deadband_mps=float(self.get_parameter("linear_deadband_mps").value),
+            angular_deadband_radps=float(self.get_parameter("angular_deadband_radps").value),
             command_timeout_s=float(self.get_parameter("command_timeout_s").value),
             watchdog_timeout_s=float(self.get_parameter("watchdog_timeout_s").value),
             wheel_base_m=float(self.get_parameter("wheel_base_m").value),

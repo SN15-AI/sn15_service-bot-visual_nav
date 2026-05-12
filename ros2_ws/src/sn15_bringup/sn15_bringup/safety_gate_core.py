@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 
 @dataclass(frozen=True)
@@ -9,7 +10,10 @@ class SafetyGateConfig:
     zero_publish_period_s: float = 0.05
     state_publish_period_s: float = 1.0
     max_linear_mps: float = 0.12
+    max_reverse_linear_mps: float = 0.0
     max_angular_radps: float = 0.25
+    linear_deadband_mps: float = 0.0
+    angular_deadband_radps: float = 0.0
 
     def validate(self) -> None:
         if self.watchdog_timeout_s <= 0.0:
@@ -20,9 +24,193 @@ class SafetyGateConfig:
             raise ValueError("state_publish_period_s must be positive")
         if self.max_linear_mps <= 0.0:
             raise ValueError("max_linear_mps must be positive")
+        if self.max_reverse_linear_mps < 0.0:
+            raise ValueError("max_reverse_linear_mps must be non-negative")
+        if self.max_reverse_linear_mps > self.max_linear_mps:
+            raise ValueError("max_reverse_linear_mps must be <= max_linear_mps")
         if self.max_angular_radps <= 0.0:
             raise ValueError("max_angular_radps must be positive")
+        if self.linear_deadband_mps < 0.0:
+            raise ValueError("linear_deadband_mps must be non-negative")
+        if self.angular_deadband_radps < 0.0:
+            raise ValueError("angular_deadband_radps must be non-negative")
 
 
 def clamp_velocity(value: float, limit: float) -> float:
     return max(-limit, min(limit, value))
+
+
+def clamp_linear_velocity(value: float, forward_limit: float, reverse_limit: float) -> float:
+    return max(-reverse_limit, min(forward_limit, value))
+
+
+def apply_motion_deadband(linear_x: float, angular_z: float, *, config: SafetyGateConfig) -> tuple[float, float]:
+    config.validate()
+    if abs(linear_x) < config.linear_deadband_mps:
+        linear_x = 0.0
+    if abs(angular_z) < config.angular_deadband_radps:
+        angular_z = 0.0
+    return linear_x, angular_z
+
+
+@dataclass(frozen=True)
+class DirectionalDepthSafetyConfig:
+    enabled: bool = True
+    forward_stop_distance_m: float = 0.46
+    forward_half_angle_rad: float = 0.42
+    forward_corridor_start_m: float = -0.05
+    forward_corridor_stop_m: float = 0.85
+    forward_corridor_half_width_m: float = 0.48
+    rotation_swept_radius_m: float = 0.40
+    min_blocked_points: int = 2
+    block_turning_when_front_blocked: bool = True
+
+    def validate(self) -> None:
+        if self.forward_stop_distance_m <= 0.0:
+            raise ValueError("forward_stop_distance_m must be positive")
+        if self.forward_half_angle_rad <= 0.0:
+            raise ValueError("forward_half_angle_rad must be positive")
+        if self.forward_corridor_stop_m <= self.forward_corridor_start_m:
+            raise ValueError("forward_corridor_stop_m must be greater than forward_corridor_start_m")
+        if self.forward_corridor_half_width_m <= 0.0:
+            raise ValueError("forward_corridor_half_width_m must be positive")
+        if self.rotation_swept_radius_m <= 0.0:
+            raise ValueError("rotation_swept_radius_m must be positive")
+        if self.min_blocked_points < 1:
+            raise ValueError("min_blocked_points must be >= 1")
+
+
+@dataclass(frozen=True)
+class DirectionalDepthSafetyState:
+    valid_points: int = 0
+    blocked_points: int = 0
+    min_front_range_m: float | None = None
+    corridor_blocked_points: int = 0
+    min_corridor_range_m: float | None = None
+    rotation_blocked_points: int = 0
+    min_rotation_range_m: float | None = None
+
+    @property
+    def front_blocked(self) -> bool:
+        return self.blocked_points > 0 or self.corridor_blocked_points > 0
+
+    @property
+    def rotation_blocked(self) -> bool:
+        return self.rotation_blocked_points > 0
+
+
+@dataclass(frozen=True)
+class DirectionalDepthSafetyLatchConfig:
+    trigger_consecutive_scans: int = 3
+    release_consecutive_scans: int = 6
+
+    def validate(self) -> None:
+        if self.trigger_consecutive_scans < 1:
+            raise ValueError("trigger_consecutive_scans must be >= 1")
+        if self.release_consecutive_scans < 1:
+            raise ValueError("release_consecutive_scans must be >= 1")
+
+
+@dataclass(frozen=True)
+class DirectionalDepthSafetyLatchState:
+    blocked: bool = False
+    trigger_count: int = 0
+    release_count: int = 0
+
+
+def update_directional_depth_safety_latch(
+    state: DirectionalDepthSafetyLatchState,
+    *,
+    raw_blocked: bool,
+    config: DirectionalDepthSafetyLatchConfig,
+) -> DirectionalDepthSafetyLatchState:
+    config.validate()
+    if raw_blocked:
+        trigger_count = state.trigger_count + 1
+        blocked = state.blocked or trigger_count >= config.trigger_consecutive_scans
+        return DirectionalDepthSafetyLatchState(
+            blocked=blocked,
+            trigger_count=trigger_count,
+            release_count=0,
+        )
+    release_count = state.release_count + 1
+    blocked = state.blocked and release_count < config.release_consecutive_scans
+    return DirectionalDepthSafetyLatchState(
+        blocked=blocked,
+        trigger_count=0,
+        release_count=release_count,
+    )
+
+
+def scan_directional_depth_safety_state(
+    ranges: list[float] | tuple[float, ...],
+    *,
+    angle_min: float,
+    angle_increment: float,
+    range_min: float,
+    range_max: float,
+    config: DirectionalDepthSafetyConfig,
+) -> DirectionalDepthSafetyState:
+    config.validate()
+    valid: list[float] = []
+    blocked_points = 0
+    corridor: list[float] = []
+    rotation: list[float] = []
+    for index, raw_value in enumerate(ranges):
+        if not math.isfinite(raw_value):
+            continue
+        value = float(raw_value)
+        if value < range_min or value > range_max:
+            continue
+        angle = angle_min + index * angle_increment
+        x_m = value * math.cos(angle)
+        y_m = value * math.sin(angle)
+        if (
+            config.forward_corridor_start_m <= x_m <= config.forward_corridor_stop_m
+            and abs(y_m) <= config.forward_corridor_half_width_m
+        ):
+            corridor.append(value)
+        if math.hypot(x_m, y_m) <= config.rotation_swept_radius_m:
+            rotation.append(value)
+        if abs(angle) > config.forward_half_angle_rad:
+            continue
+        valid.append(value)
+        if value <= config.forward_stop_distance_m:
+            blocked_points += 1
+    if blocked_points < config.min_blocked_points:
+        blocked_points = 0
+    corridor_blocked_points = len(corridor)
+    if corridor_blocked_points < config.min_blocked_points:
+        corridor_blocked_points = 0
+    rotation_blocked_points = len(rotation)
+    if rotation_blocked_points < config.min_blocked_points:
+        rotation_blocked_points = 0
+    return DirectionalDepthSafetyState(
+        valid_points=len(valid),
+        blocked_points=blocked_points,
+        min_front_range_m=min(valid) if valid else None,
+        corridor_blocked_points=corridor_blocked_points,
+        min_corridor_range_m=min(corridor) if corridor else None,
+        rotation_blocked_points=rotation_blocked_points,
+        min_rotation_range_m=min(rotation) if rotation else None,
+    )
+
+
+def apply_directional_depth_safety(
+    linear_x: float,
+    angular_z: float,
+    *,
+    depth_state: DirectionalDepthSafetyState | None,
+    config: DirectionalDepthSafetyConfig,
+    front_blocked_override: bool | None = None,
+) -> tuple[float, float, bool]:
+    config.validate()
+    front_blocked = depth_state.front_blocked if front_blocked_override is None and depth_state is not None else front_blocked_override
+    if not config.enabled or depth_state is None or not front_blocked:
+        return linear_x, angular_z, False
+    moving_forward = linear_x > 0.0
+    pure_or_forward_turn = linear_x >= 0.0 and abs(angular_z) > 0.0
+    turning_in_rotation_sweep = pure_or_forward_turn and depth_state.rotation_blocked
+    if moving_forward or (config.block_turning_when_front_blocked and turning_in_rotation_sweep):
+        return 0.0, 0.0, True
+    return linear_x, angular_z, False

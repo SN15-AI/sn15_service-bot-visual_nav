@@ -103,6 +103,12 @@ class DriveBridgeCoreTests(TestCase):
         with self.assertRaisesRegex(ValueError, "max_linear_mps"):
             DriveBridgeRuntime(DriveBridgeConfig(max_linear_mps=0.0))
 
+        with self.assertRaisesRegex(ValueError, "linear_deadband_mps"):
+            DriveBridgeRuntime(DriveBridgeConfig(linear_deadband_mps=-0.01))
+
+        with self.assertRaisesRegex(ValueError, "angular_deadband_radps"):
+            DriveBridgeRuntime(DriveBridgeConfig(angular_deadband_radps=-0.01))
+
         with self.assertRaisesRegex(ValueError, "can_send_attempts"):
             DriveBridgeRuntime(DriveBridgeConfig(can_send_attempts=0))
 
@@ -276,6 +282,28 @@ class DriveBridgeCoreTests(TestCase):
 
         self.assertTrue(result.accepted)
         self.assertIn(bytes((0x23, 0xFF, 0x60, 0x03, 4, 0, 252, 255)), [frame.data for frame in transport.frames])
+
+    def test_drive_deadband_suppresses_tiny_nonzero_rotation_before_minimum_rpm(self) -> None:
+        runtime = DriveBridgeRuntime(
+            DriveBridgeConfig(
+                real_drive=True,
+                arm_token=ARM_TOKEN,
+                drive_confirm=DRIVE_CONFIRM,
+                can_frame_repeats=1,
+                min_nonzero_wheel_rpm=4,
+                right_motor_inverted=False,
+                angular_deadband_radps=0.06,
+            )
+        )
+        transport = RecordingTransport()
+        runtime.transport = transport
+        runtime._armed = True
+
+        result = runtime.submit_twist(0.0, -0.02333333333333333)
+
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.angular_radps, 0.0)
+        self.assertEqual([frame.data for frame in transport.frames], [bytes((0x23, 0xFF, 0x60, 0x03, 0, 0, 0, 0))])
 
     def test_run_recorder_image_helpers_are_deterministic(self) -> None:
         self.assertEqual(_bgr_to_rgb(bytes((1, 2, 3, 4, 5, 6))), bytes((3, 2, 1, 6, 5, 4)))

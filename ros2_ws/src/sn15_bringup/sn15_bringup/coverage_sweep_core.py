@@ -200,6 +200,20 @@ def is_fail_closed_stop_scan(
     return all(math.isfinite(value) and abs(float(value) - range_min) <= epsilon for value in ranges)
 
 
+def is_executable_motion(
+    linear_mps: float,
+    angular_radps: float,
+    *,
+    linear_deadband_mps: float,
+    angular_deadband_radps: float,
+) -> bool:
+    if linear_deadband_mps < 0.0:
+        raise ValueError("linear_deadband_mps must be non-negative")
+    if angular_deadband_radps < 0.0:
+        raise ValueError("angular_deadband_radps must be non-negative")
+    return abs(linear_mps) >= linear_deadband_mps or abs(angular_radps) >= angular_deadband_radps
+
+
 def update_coverage_sweep(
     state: CoverageSweepState,
     *,

@@ -30,6 +30,7 @@ class VslamGateConfig:
     max_valid_linear_speed_mps: float = 0.75
     max_valid_angular_speed_radps: float = 1.5
     max_valid_position_jump_m: float = 0.35
+    reseed_after_invalid_s: float = 2.0
 
     def validate(self) -> None:
         if not self.odom_frame:
@@ -50,6 +51,8 @@ class VslamGateConfig:
             raise ValueError("max_valid_angular_speed_radps must be positive")
         if self.max_valid_position_jump_m <= 0.0:
             raise ValueError("max_valid_position_jump_m must be positive")
+        if self.reseed_after_invalid_s <= self.max_odom_age_s:
+            raise ValueError("reseed_after_invalid_s must be greater than max_odom_age_s")
 
 
 @dataclass(frozen=True)
@@ -143,6 +146,16 @@ class VslamGateState:
             linear_speed_mps = distance_m / dt_s
             angular_speed_radps = yaw_delta_rad / dt_s
             if distance_m > self.config.max_valid_position_jump_m:
+                if self._last_valid_is_stale(now_wall_s):
+                    return self._accept(
+                        x_m,
+                        y_m,
+                        yaw_rad,
+                        stamp_to_seconds(msg.header.stamp),
+                        now_wall_s,
+                        q_norm,
+                        f"reseeded after odometry reset: position jump was {distance_m:.3f}m",
+                    )
                 return self._reject_transient_outlier(f"odometry position jump rejected: {distance_m:.3f}m", q_norm)
             if linear_speed_mps > self.config.max_valid_linear_speed_mps:
                 return self._reject_transient_outlier(
@@ -152,14 +165,33 @@ class VslamGateState:
                 return self._reject_transient_outlier(
                     f"odometry angular speed implausible: {angular_speed_radps:.3f}rad/s", q_norm
                 )
+        return self._accept(x_m, y_m, yaw_rad, stamp_to_seconds(msg.header.stamp), now_wall_s, q_norm, "valid")
+
+    def _last_valid_is_stale(self, now_wall_s: float) -> bool:
+        if self.last_valid_wall_s is None:
+            return False
+        return now_wall_s - self.last_valid_wall_s >= self.config.reseed_after_invalid_s
+
+    def _accept(
+        self,
+        x_m: float,
+        y_m: float,
+        yaw_rad: float,
+        stamp_s: float,
+        now_wall_s: float,
+        q_norm: float,
+        reason: str,
+    ) -> GateDecision:
+        if reason.startswith("reseeded"):
+            self.consecutive_valid = 0
         self.consecutive_valid += 1
         self.last_valid_wall_s = now_wall_s
-        self.last_valid_ros_s = stamp_to_seconds(msg.header.stamp)
+        self.last_valid_ros_s = stamp_s
         self.last_valid_x_m = x_m
         self.last_valid_y_m = y_m
         self.last_valid_yaw_rad = yaw_rad
         ready = self.consecutive_valid >= self.config.required_consecutive_valid
-        return GateDecision(True, ready, "valid", q_norm, self.consecutive_valid)
+        return GateDecision(True, ready, reason, q_norm, self.consecutive_valid)
 
     def _reject_transient_outlier(self, reason: str, q_norm: float) -> GateDecision:
         ready = self.consecutive_valid >= self.config.required_consecutive_valid

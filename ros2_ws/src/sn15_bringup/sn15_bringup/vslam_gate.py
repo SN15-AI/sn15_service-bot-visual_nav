@@ -48,6 +48,7 @@ class VslamOdometryGate(Node):
         self.declare_parameter("max_valid_linear_speed_mps", 0.75)
         self.declare_parameter("max_valid_angular_speed_radps", 1.5)
         self.declare_parameter("max_valid_position_jump_m", 0.35)
+        self.declare_parameter("reseed_after_invalid_s", 2.0)
         self.declare_parameter("health_period_s", 0.5)
 
     def _read_config(self) -> VslamGateConfig:
@@ -62,6 +63,7 @@ class VslamOdometryGate(Node):
             max_valid_linear_speed_mps=float(self.get_parameter("max_valid_linear_speed_mps").value),
             max_valid_angular_speed_radps=float(self.get_parameter("max_valid_angular_speed_radps").value),
             max_valid_position_jump_m=float(self.get_parameter("max_valid_position_jump_m").value),
+            reseed_after_invalid_s=float(self.get_parameter("reseed_after_invalid_s").value),
         )
 
     def _on_status(self, msg: VisualSlamStatus) -> None:

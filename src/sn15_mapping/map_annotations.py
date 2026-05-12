@@ -9,7 +9,7 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from sn15_navigation.geometry import Point2D
-from sn15_navigation.occupancy_grid import GridCell, OccupancyGrid
+from sn15_navigation.occupancy_grid import FREE, UNKNOWN, GridCell, OccupancyGrid
 from sn15_navigation.planner import AStarPlanner, PlanningError
 
 
@@ -75,6 +75,8 @@ class MapContractError(ValueError):
 
 
 def annotations_path(canonical_dir: Path) -> Path:
+    if canonical_dir.suffix.lower() in {".yaml", ".yml"}:
+        return canonical_dir.with_name(f"{canonical_dir.stem}.annotations.json")
     return canonical_dir / "annotations.json"
 
 
@@ -123,10 +125,13 @@ def annotations_from_payload(payload: dict[str, Any]) -> MapAnnotations:
 
 
 def load_canonical_grid(canonical_dir: Path, annotations: MapAnnotations | None = None) -> tuple[OccupancyGrid, dict[str, Any]]:
+    if canonical_dir.suffix.lower() in {".yaml", ".yml"}:
+        return load_ros_static_grid(canonical_dir, annotations)
+
     metadata_path = canonical_dir / "map.json"
     image_path = canonical_dir / "map.png"
     if not metadata_path.exists() or not image_path.exists():
-        raise MapContractError("canonical map image and metadata are required before planning")
+        raise MapContractError("static map image and metadata are required before planning")
 
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     resolution_m = float(metadata["resolution_m"])
@@ -155,6 +160,106 @@ def load_canonical_grid(canonical_dir: Path, annotations: MapAnnotations | None 
     if annotations is not None:
         apply_keepout_annotations(grid, annotations)
     return grid, metadata
+
+
+def load_ros_static_grid(map_yaml_path: Path, annotations: MapAnnotations | None = None) -> tuple[OccupancyGrid, dict[str, Any]]:
+    metadata = load_ros_static_map_metadata(map_yaml_path)
+    image = Image.open(metadata["_image_path"]).convert("L")
+    width = int(metadata["width_px"])
+    height = int(metadata["height_px"])
+    grid = OccupancyGrid(
+        width=width,
+        height=height,
+        resolution_m=float(metadata["resolution_m"]),
+        origin_x_m=float(metadata.get("origin_x_m", 0.0)),
+        origin_y_m=float(metadata.get("origin_y_m", 0.0)),
+        default=UNKNOWN,
+    )
+
+    negate = int(metadata.get("negate", 0))
+    occupied_thresh = float(metadata.get("occupied_thresh", 0.65))
+    free_thresh = float(metadata.get("free_thresh", 0.25))
+    pixels = image.load()
+    for pixel_y in range(height):
+        row = height - 1 - pixel_y
+        for col in range(width):
+            value = int(pixels[col, pixel_y])
+            occupancy = (value / 255.0) if negate else ((255 - value) / 255.0)
+            if occupancy > occupied_thresh:
+                grid.set_occupied([grid_cell(row, col)])
+            elif occupancy < free_thresh:
+                grid.set(grid_cell(row, col), FREE)
+
+    if annotations is not None:
+        apply_keepout_annotations(grid, annotations)
+
+    payload = {key: value for key, value in metadata.items() if not key.startswith("_")}
+    return grid, payload
+
+
+def load_ros_static_map_metadata(map_yaml_path: Path) -> dict[str, Any]:
+    payload = _load_simple_yaml(map_yaml_path)
+    image_value = str(payload["image"])
+    image_path = Path(image_value)
+    if not image_path.is_absolute():
+        image_path = map_yaml_path.parent / image_path
+    if not image_path.exists():
+        raise MapContractError(f"static map image is missing: {image_path}")
+    image = Image.open(image_path)
+    origin = payload.get("origin", [0.0, 0.0, 0.0])
+    if not isinstance(origin, list) or len(origin) < 2:
+        raise MapContractError("ROS map YAML origin must contain at least x and y")
+    return {
+        "format": "ros_occupancy_map_yaml_v1",
+        "source_survey": map_yaml_path.stem,
+        "map_yaml": str(map_yaml_path),
+        "image": str(image_path),
+        "_image_path": image_path,
+        "frame_id": str(payload.get("frame_id", "odom")),
+        "width_px": int(image.width),
+        "height_px": int(image.height),
+        "resolution_m": float(payload["resolution"]),
+        "origin_x_m": float(origin[0]),
+        "origin_y_m": float(origin[1]),
+        "origin_yaw_rad": float(origin[2]) if len(origin) >= 3 else 0.0,
+        "negate": int(payload.get("negate", 0)),
+        "occupied_thresh": float(payload.get("occupied_thresh", 0.65)),
+        "free_thresh": float(payload.get("free_thresh", 0.25)),
+    }
+
+
+def _load_simple_yaml(path: Path) -> dict[str, Any]:
+    try:
+        import yaml  # type: ignore
+
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise MapContractError(f"static map YAML must be a mapping: {path}")
+        return payload
+    except ModuleNotFoundError:
+        return _load_minimal_ros_map_yaml(path)
+
+
+def _load_minimal_ros_map_yaml(path: Path) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if ":" not in line:
+            raise MapContractError(f"unsupported ROS map YAML line: {raw_line}")
+        key, value = line.split(":", 1)
+        key = key.strip()
+        value = value.strip()
+        if value.startswith("[") and value.endswith("]"):
+            payload[key] = [float(item.strip()) for item in value[1:-1].split(",") if item.strip()]
+        elif key in {"resolution", "occupied_thresh", "free_thresh"}:
+            payload[key] = float(value)
+        elif key == "negate":
+            payload[key] = int(value)
+        else:
+            payload[key] = value.strip("\"'")
+    return payload
 
 
 def build_path_preview(
@@ -377,7 +482,7 @@ def pixel_to_world(metadata: dict[str, Any], pixel_x: float, pixel_y: float) -> 
     origin_x = float(metadata.get("origin_x_m", 0.0))
     origin_y = float(metadata.get("origin_y_m", 0.0))
     if pixel_x < 0 or pixel_y < 0 or pixel_x >= width or pixel_y >= height:
-        raise MapContractError("pixel is outside canonical map bounds")
+        raise MapContractError("pixel is outside static map bounds")
     x_m = origin_x + (pixel_x + 0.5) * resolution
     y_m = origin_y + (height - pixel_y - 0.5) * resolution
     return MapPoint(x_m=x_m, y_m=y_m)

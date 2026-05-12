@@ -8,6 +8,7 @@ from sn15_bringup.coverage_sweep_core import (
     CoverageSweepState,
     SectorClearance,
     SweepPose,
+    is_executable_motion,
     is_fail_closed_stop_scan,
     scan_sector_clearance,
     update_coverage_sweep,
@@ -36,6 +37,32 @@ class CoverageSweepCoreTests(TestCase):
         self.assertTrue(is_fail_closed_stop_scan([0.12, 0.12, 0.12000001], range_min=0.12))
         self.assertFalse(is_fail_closed_stop_scan([0.12, math.inf, 0.12], range_min=0.12))
         self.assertFalse(is_fail_closed_stop_scan([0.12, 0.4, 0.12], range_min=0.12))
+
+    def test_executable_motion_uses_drive_deadbands(self) -> None:
+        self.assertFalse(
+            is_executable_motion(
+                0.014,
+                0.059,
+                linear_deadband_mps=0.015,
+                angular_deadband_radps=0.06,
+            )
+        )
+        self.assertTrue(
+            is_executable_motion(
+                0.015,
+                0.0,
+                linear_deadband_mps=0.015,
+                angular_deadband_radps=0.06,
+            )
+        )
+        self.assertTrue(
+            is_executable_motion(
+                0.0,
+                -0.06,
+                linear_deadband_mps=0.015,
+                angular_deadband_radps=0.06,
+            )
+        )
 
     def test_starts_at_current_pose_as_home_and_moves_forward(self) -> None:
         config = CoverageSweepConfig(segment_distance_m=0.5, min_front_clearance_m=0.8)

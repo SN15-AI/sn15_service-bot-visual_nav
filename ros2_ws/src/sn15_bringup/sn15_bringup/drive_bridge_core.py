@@ -17,6 +17,8 @@ class DriveBridgeConfig:
     drive_confirm: str = ""
     max_linear_mps: float = 0.30
     max_angular_radps: float = 0.65
+    linear_deadband_mps: float = 0.0
+    angular_deadband_radps: float = 0.0
     command_timeout_s: float = 0.20
     watchdog_timeout_s: float = 0.35
     wheel_base_m: float = 0.46
@@ -47,6 +49,10 @@ class DriveBridgeConfig:
             raise ValueError("max_linear_mps must be positive")
         if self.max_angular_radps <= 0:
             raise ValueError("max_angular_radps must be positive")
+        if self.linear_deadband_mps < 0:
+            raise ValueError("linear_deadband_mps must be non-negative")
+        if self.angular_deadband_radps < 0:
+            raise ValueError("angular_deadband_radps must be non-negative")
         if self.min_nonzero_wheel_rpm < 0:
             raise ValueError("min_nonzero_wheel_rpm must be non-negative")
         if self.min_nonzero_wheel_rpm > self.max_wheel_rpm:
@@ -237,6 +243,12 @@ class DriveBridgeRuntime:
             return self._result(False, "drive is not armed", 0.0, 0.0)
         limited_linear = _clamp(linear_mps, -self.config.max_linear_mps, self.config.max_linear_mps)
         limited_angular = _clamp(angular_radps, -self.config.max_angular_radps, self.config.max_angular_radps)
+        limited_linear, limited_angular = _apply_twist_deadband(
+            limited_linear,
+            limited_angular,
+            self.config.linear_deadband_mps,
+            self.config.angular_deadband_radps,
+        )
         if self.config.real_drive and limited_linear == 0.0 and limited_angular == 0.0 and self._zero_command_sent:
             self._last_command_s = monotonic()
             return self._result(True, "accepted duplicate zero", 0.0, 0.0)
@@ -424,6 +436,19 @@ def _apply_min_nonzero_rpm(linear_mps: float, rpm: int, min_nonzero_rpm: int) ->
     if min_nonzero_rpm <= 0 or linear_mps == 0.0 or abs(rpm) >= min_nonzero_rpm:
         return rpm
     return min_nonzero_rpm if linear_mps > 0.0 else -min_nonzero_rpm
+
+
+def _apply_twist_deadband(
+    linear_mps: float,
+    angular_radps: float,
+    linear_deadband_mps: float,
+    angular_deadband_radps: float,
+) -> tuple[float, float]:
+    if abs(linear_mps) < linear_deadband_mps:
+        linear_mps = 0.0
+    if abs(angular_radps) < angular_deadband_radps:
+        angular_radps = 0.0
+    return linear_mps, angular_radps
 
 
 def _int16_le(value: int) -> bytes:

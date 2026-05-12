@@ -80,6 +80,21 @@ def generate_launch_description() -> LaunchDescription:
     learned_freespace_grid_topic = LaunchConfiguration("learned_freespace_grid_topic")
     navigation_perception_topic = LaunchConfiguration("navigation_perception_topic")
     navigation_perception_type = LaunchConfiguration("navigation_perception_type")
+    enable_navigation_supervisor = LaunchConfiguration("enable_navigation_supervisor")
+    enable_static_map_server = LaunchConfiguration("enable_static_map_server")
+    static_map_yaml = LaunchConfiguration("static_map_yaml")
+    enable_map_odom_anchor = LaunchConfiguration("enable_map_odom_anchor")
+    map_odom_anchor_path = LaunchConfiguration("map_odom_anchor_path")
+    enable_robot_footprint_marker = LaunchConfiguration("enable_robot_footprint_marker")
+    enable_rviz_teleop = LaunchConfiguration("enable_rviz_teleop")
+    manual_teleop_cmd_vel_topic = LaunchConfiguration("manual_teleop_cmd_vel_topic")
+    manual_teleop_linear_speed_mps = LaunchConfiguration("manual_teleop_linear_speed_mps")
+    manual_teleop_angular_speed_radps = LaunchConfiguration("manual_teleop_angular_speed_radps")
+    manual_teleop_command_timeout_s = LaunchConfiguration("manual_teleop_command_timeout_s")
+    safety_gate_cmd_vel_in_topic = LaunchConfiguration("safety_gate_cmd_vel_in_topic")
+    safety_enforce_vslam_health = LaunchConfiguration("safety_enforce_vslam_health")
+    enable_nvblox_perception = LaunchConfiguration("enable_nvblox_perception")
+    nvblox_params = LaunchConfiguration("nvblox_params")
     enable_ess_depth = LaunchConfiguration("enable_ess_depth")
     ess_engine_file_path = LaunchConfiguration("ess_engine_file_path")
     ess_threshold = LaunchConfiguration("ess_threshold")
@@ -88,6 +103,7 @@ def generate_launch_description() -> LaunchDescription:
     depth_obstacle_depth_topic = LaunchConfiguration("depth_obstacle_depth_topic")
     depth_obstacle_camera_info_topic = LaunchConfiguration("depth_obstacle_camera_info_topic")
     enable_collision_monitor = LaunchConfiguration("enable_collision_monitor")
+    safety_max_reverse_linear_mps = LaunchConfiguration("safety_max_reverse_linear_mps")
 
     depthai_driver = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -350,6 +366,149 @@ def generate_launch_description() -> LaunchDescription:
         }.items(),
     )
 
+    static_map_server = Node(
+        package="nav2_map_server",
+        executable="map_server",
+        name="map_server",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_static_map_server,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "yaml_filename": static_map_yaml,
+                "frame_id": "map",
+            }
+        ],
+        remappings=[("map", "/sn15/static_map")],
+    )
+
+    static_map_lifecycle = Node(
+        package="nav2_lifecycle_manager",
+        executable="lifecycle_manager",
+        name="lifecycle_manager_static_map",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_static_map_server,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "use_sim_time": False,
+                "autostart": True,
+                "node_names": ["map_server"],
+            }
+        ],
+    )
+
+    map_odom_anchor = Node(
+        package="sn15_bringup",
+        executable="sn15_map_odom_anchor",
+        name="sn15_map_odom_anchor",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_map_odom_anchor, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "map_frame": "map",
+                "odom_frame": "odom",
+                "base_frame": "base_link",
+                "initialpose_topic": "/initialpose",
+                "odometry_topic": "/sn15_vslam_gate/odometry",
+                "static_map_topic": "/sn15/static_map",
+                "persist_path": map_odom_anchor_path,
+                "load_persisted_transform": False,
+                "initialize_from_persisted_map_base": True,
+                "publish_identity_until_initialized": True,
+                "reject_initialpose_in_nonfree_map_cell": True,
+                "occupied_cell_threshold": 65,
+            }
+        ],
+    )
+
+    robot_footprint_marker = Node(
+        package="sn15_bringup",
+        executable="sn15_robot_footprint_marker",
+        name="sn15_robot_footprint_marker",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_robot_footprint_marker, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "frame_id": "base_link",
+                "topic": "/sn15/robot_footprint_marker",
+                "length_m": 0.60,
+                "width_m": 0.45,
+                "center_x_m": 0.0,
+                "center_y_m": 0.0,
+                "publish_period_s": 0.10,
+            }
+        ],
+    )
+
+    manual_teleop_relay = Node(
+        package="sn15_bringup",
+        executable="sn15_manual_teleop_relay",
+        name="sn15_manual_teleop",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_rviz_teleop, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "cmd_vel_topic": manual_teleop_cmd_vel_topic,
+                "linear_speed_mps": manual_teleop_linear_speed_mps,
+                "angular_speed_radps": manual_teleop_angular_speed_radps,
+                "command_timeout_s": manual_teleop_command_timeout_s,
+                "publish_period_s": 0.05,
+            }
+        ],
+    )
+
+    nvblox_perception = ComposableNodeContainer(
+        name="sn15_nvblox_container",
+        namespace="",
+        package="rclcpp_components",
+        executable="component_container_mt",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_nvblox_perception,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        composable_node_descriptions=[
+            ComposableNode(
+                name="nvblox_node",
+                package="nvblox_ros",
+                plugin="nvblox::NvbloxNode",
+                parameters=[nvblox_params],
+                remappings=[
+                    ("camera_0/depth/image", "/oak/stereo/image_raw"),
+                    ("camera_0/depth/camera_info", "/oak/stereo/camera_info"),
+                    ("camera_0/color/image", "/oak/rgb/image_raw"),
+                    ("camera_0/color/camera_info", "/oak/rgb/camera_info"),
+                ],
+            )
+        ],
+    )
+
     depth_scan_projector = Node(
         package="sn15_bringup",
         executable="sn15_depth_obstacle_scan",
@@ -480,6 +639,8 @@ def generate_launch_description() -> LaunchDescription:
                 "drive_confirm": drive_confirm,
                 "max_linear_mps": 0.22,
                 "max_angular_radps": 0.25,
+                "linear_deadband_mps": 0.015,
+                "angular_deadband_radps": 0.06,
                 "watchdog_timeout_s": 0.30,
                 "command_timeout_s": 0.25,
                 "command_period_s": 0.10,
@@ -510,13 +671,28 @@ def generate_launch_description() -> LaunchDescription:
                 "zero_publish_period_s": 0.05,
                 "state_publish_period_s": 1.0,
                 "max_linear_mps": 0.12,
+                "max_reverse_linear_mps": safety_max_reverse_linear_mps,
                 "max_angular_radps": 0.25,
-                "enforce_vslam_health": True,
+                "linear_deadband_mps": 0.015,
+                "angular_deadband_radps": 0.06,
+                "enforce_vslam_health": safety_enforce_vslam_health,
+                "directional_depth_safety_enabled": False,
+                "directional_depth_forward_stop_distance_m": 0.46,
+                "directional_depth_forward_half_angle_rad": 0.42,
+                "directional_depth_forward_corridor_start_m": -0.05,
+                "directional_depth_forward_corridor_stop_m": 0.65,
+                "directional_depth_forward_corridor_half_width_m": 0.48,
+                "directional_depth_rotation_swept_radius_m": 0.40,
+                "directional_depth_min_blocked_points": 2,
+                "directional_depth_block_turning_when_front_blocked": True,
+                "directional_depth_trigger_consecutive_scans": 3,
+                "directional_depth_release_consecutive_scans": 6,
             }
         ],
         remappings=[
-            ("cmd_vel_in", "/sn15/collision_cmd_vel"),
+            ("cmd_vel_in", safety_gate_cmd_vel_in_topic),
             ("cmd_vel_out", "/sn15/safe_cmd_vel"),
+            ("obstacle_scan", "/oak/rgbd/scan"),
         ],
     )
 
@@ -545,7 +721,7 @@ def generate_launch_description() -> LaunchDescription:
                 "use_current_pose_as_home": True,
                 "current_pose_timeout_s": 1.0,
                 "require_costmap_goal_clear": True,
-                "costmap_timeout_s": 1.5,
+                "costmap_timeout_s": 2.5,
                 "costmap_goal_sample_radius_m": 0.15,
                 "min_forward_goal_distance_m": 0.20,
                 "forward_goal_search_step_m": 0.05,
@@ -585,6 +761,14 @@ def generate_launch_description() -> LaunchDescription:
                 "auto_start": True,
                 "frame_id": "odom",
                 "action_server": "navigate_to_pose",
+                "planner_action_server": "compute_path_to_pose",
+                "planner_id": "GridBased",
+                "require_reachable_plan": True,
+                "planner_validation_timeout_s": 4.0,
+                "planner_validation_successes_required": 2,
+                "planner_revalidation_delay_s": 0.35,
+                "unreachable_candidate_retry_pause_s": 5.0,
+                "min_valid_plan_poses": 2,
                 "planner_period_s": 1.0,
                 "server_timeout_s": 10.0,
                 "max_goals": 30,
@@ -596,11 +780,15 @@ def generate_launch_description() -> LaunchDescription:
                 "costmap_timeout_s": 2.0,
                 "min_goal_distance_m": 0.45,
                 "max_goal_distance_m": 3.0,
+                "escape_min_goal_distance_m": 0.12,
                 "frontier_min_cluster_cells": 3,
                 "free_cost_threshold": 40,
                 "max_traversable_cost": 180,
                 "lethal_cost_threshold": 253,
-                "failed_goal_radius_m": 0.35,
+                "forward_alignment_weight": 18.0,
+                "reverse_alignment_penalty": 18.0,
+                "heading_error_weight": 4.0,
+                "max_candidate_goals": 24,
                 "footprint_half_length_m": 0.30,
                 "footprint_half_width_m": 0.225,
                 "footprint_padding_m": 0.04,
@@ -613,7 +801,17 @@ def generate_launch_description() -> LaunchDescription:
         executable="sn15_navigation_supervisor",
         name="sn15_navigation_supervisor",
         output="screen",
-        condition=IfCondition(PythonExpression(["'", use_nav2, "'.lower() in ['true', '1', 'yes']"])),
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "('",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes']) and ('",
+                    enable_navigation_supervisor,
+                    "'.lower() in ['true', '1', 'yes'])",
+                ]
+            )
+        ),
         parameters=[
             {
                 "vslam_health_timeout_s": 1.0,
@@ -722,7 +920,7 @@ def generate_launch_description() -> LaunchDescription:
                 "cmd_vel_topic": "/sn15/coverage_cmd_vel",
                 "segment_distance_m": 3.0,
                 "turn_on_segment_distance": False,
-                "linear_mps": 0.05,
+                "linear_mps": 0.08,
                 "angular_radps": 0.18,
                 "turn_angle_rad": 1.57079632679,
                 "min_front_clearance_m": 0.80,
@@ -732,9 +930,11 @@ def generate_launch_description() -> LaunchDescription:
                 "turn_until_front_clear": True,
                 "min_clear_turn_angle_rad": 0.25,
                 "max_depth_health_age_s": 0.75,
-                "drive_ack_grace_s": 0.5,
+                "drive_ack_grace_s": 1.2,
                 "safety_filter_grace_s": 5.0,
                 "safety_startup_grace_s": 3.0,
+                "executable_linear_deadband_mps": 0.015,
+                "executable_angular_deadband_radps": 0.06,
                 "max_turn_duration_s": 22.0,
                 "min_turn_progress_duration_s": 2.5,
                 "min_turn_progress_yaw_rad": 0.08,
@@ -833,8 +1033,45 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("depth_obstacle_depth_topic", default_value="/oak/stereo/image_raw"),
             DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info"),
             DeclareLaunchArgument("enable_collision_monitor", default_value="True"),
+            DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
             DeclareLaunchArgument("navigation_perception_topic", default_value="/oak/rgbd/scan"),
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
+            DeclareLaunchArgument("enable_navigation_supervisor", default_value="True"),
+            DeclareLaunchArgument("enable_static_map_server", default_value="True"),
+            DeclareLaunchArgument("enable_map_odom_anchor", default_value="True"),
+            DeclareLaunchArgument("enable_robot_footprint_marker", default_value="True"),
+            DeclareLaunchArgument(
+                "map_odom_anchor_path",
+                default_value=PathJoinSubstitution(
+                    [
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        "maps",
+                        "vijayawada_office_keepout_mask.map_odom_anchor.json",
+                    ]
+                ),
+            ),
+            DeclareLaunchArgument(
+                "static_map_yaml",
+                default_value=PathJoinSubstitution(
+                    [
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        "maps",
+                        "vijayawada_office_keepout_mask.yaml",
+                    ]
+                ),
+            ),
+            DeclareLaunchArgument("enable_rviz_teleop", default_value="True"),
+            DeclareLaunchArgument("manual_teleop_cmd_vel_topic", default_value="/sn15/manual_cmd_vel"),
+            DeclareLaunchArgument("manual_teleop_linear_speed_mps", default_value="0.08"),
+            DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
+            DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
+            DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/collision_cmd_vel"),
+            DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True"),
+            DeclareLaunchArgument("enable_nvblox_perception", default_value="True"),
+            DeclareLaunchArgument(
+                "nvblox_params",
+                default_value=PathJoinSubstitution([FindPackageShare("sn15_bringup"), "config", "sn15_nvblox.yaml"]),
+            ),
             DeclareLaunchArgument("require_cuda", default_value="True"),
             OpaqueFunction(function=_cuda_preflight),
             safety_gate,
@@ -870,7 +1107,13 @@ def generate_launch_description() -> LaunchDescription:
                                     coverage_velocity_smoother_lifecycle,
                                     collision_monitor,
                                     collision_monitor_lifecycle,
+                                    static_map_server,
+                                    static_map_lifecycle,
+                                    map_odom_anchor,
+                                    robot_footprint_marker,
+                                    nvblox_perception,
                                     nav2,
+                                    manual_teleop_relay,
                                     navigation_supervisor,
                                     learned_freespace_scan,
                                     round_trip_mission,
@@ -880,7 +1123,7 @@ def generate_launch_description() -> LaunchDescription:
                                     TimerAction(
                                         period=coverage_sweep_startup_delay_s,
                                         actions=[
-                                            LogInfo(msg="SN15 collision monitor startup window complete; starting coverage sweep"),
+                                            LogInfo(msg="SN15 collision monitor startup window complete; starting optional coverage sweep if enabled"),
                                             coverage_sweep,
                                         ],
                                     ),

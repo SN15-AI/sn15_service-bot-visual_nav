@@ -80,6 +80,28 @@ class VslamGateCoreTests(TestCase):
         self.assertTrue(jump.ready)
         self.assertIn("position jump", jump.reason)
 
+    def test_reseeds_after_persistent_odometry_reset(self) -> None:
+        state = VslamGateState(
+            VslamGateConfig(
+                required_consecutive_valid=2,
+                max_valid_position_jump_m=0.35,
+                reseed_after_invalid_s=2.0,
+            )
+        )
+        state.update_status(VSLAM_SUCCESS)
+
+        first = state.evaluate(odom_msg(x=0.0, stamp_s=10), now_ros_s=10.1, now_wall_s=1.0)
+        second = state.evaluate(odom_msg(x=0.01, stamp_s=11), now_ros_s=11.1, now_wall_s=2.0)
+        jump = state.evaluate(odom_msg(x=12.0, stamp_s=12), now_ros_s=12.1, now_wall_s=2.5)
+        reseeded = state.evaluate(odom_msg(x=12.0, stamp_s=13), now_ros_s=13.1, now_wall_s=4.1)
+
+        self.assertFalse(first.ready)
+        self.assertTrue(second.ready)
+        self.assertFalse(jump.valid)
+        self.assertTrue(reseeded.valid)
+        self.assertFalse(reseeded.ready)
+        self.assertIn("reseeded", reseeded.reason)
+
     def test_rejects_implausible_linear_speed(self) -> None:
         state = VslamGateState(
             VslamGateConfig(

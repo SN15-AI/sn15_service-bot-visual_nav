@@ -133,7 +133,7 @@ def estimate_isaac_pose_track(
 
 
 def resample_pose_samples(poses: Iterable[PoseSample], query_times_s: Iterable[float]):
-    from sn15_mapping.survey_mapper import Pose2D
+    from sn15_mapping.pose import Pose2D
 
     samples = sorted(poses, key=lambda pose: pose.timestamp_s)
     query_times = sorted(float(value) for value in query_times_s)

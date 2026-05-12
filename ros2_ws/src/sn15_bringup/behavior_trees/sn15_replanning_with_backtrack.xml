@@ -2,10 +2,9 @@
   SN15 production navigation behavior tree.
 
   Motion is handled by Nav2 planners/controllers. Recovery is deliberately
-  bounded: clear costmaps, then back up slowly through collision-checked Nav2
-  behavior server, then wait briefly before replanning. Automatic spin recovery
-  is not used until the real robot footprint and near-pillar costmaps are
-  validated for in-place turns.
+  bounded: clear costmaps, then back up slowly through Nav2 behavior server,
+  then wait briefly before replanning. Automatic spin recovery is not used
+  until near-pillar in-place turns are validated on the real robot.
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">

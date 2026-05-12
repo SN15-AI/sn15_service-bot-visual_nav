@@ -118,6 +118,27 @@ class MapAnnotationTests(TestCase):
             self.assertGreater(preview.distance_m, 1.0)
             self.assertIn("auto-selected traversable start and goal from the current inflated map", preview.warnings)
 
+    def test_loads_ros_static_map_yaml_for_planning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = Image.new("L", (4, 3), 255)
+            pixels = image.load()
+            pixels[1, 1] = 0
+            image.save(root / "floor.pgm")
+            map_yaml = root / "floor.yaml"
+            map_yaml.write_text(
+                "image: floor.pgm\nmode: trinary\nresolution: 0.5\norigin: [-1.0, -2.0, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n",
+                encoding="utf-8",
+            )
+
+            grid, metadata = load_canonical_grid(map_yaml)
+
+            self.assertEqual(grid.width, 4)
+            self.assertEqual(grid.height, 3)
+            self.assertEqual(metadata["source_survey"], "floor")
+            self.assertEqual(grid.origin_x_m, -1.0)
+            self.assertEqual(grid.get(grid.world_to_cell(MapPoint(-0.25, -1.25).point())), 100)
+
     @staticmethod
     def _make_open_map(root: Path, *, width: int, height: int) -> Path:
         canonical_dir = root / "current"

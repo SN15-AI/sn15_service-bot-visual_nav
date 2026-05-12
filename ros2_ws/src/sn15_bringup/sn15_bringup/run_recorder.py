@@ -39,6 +39,7 @@ class RunRecorderNode(Node):
         self.declare_parameter("imu_topic", "/oak/imu/data")
         self.declare_parameter("imu_period_s", 0.25)
         self.declare_parameter("odom_topic", "/sn15_vslam_gate/odometry")
+        self.declare_parameter("manual_cmd_vel_topic", "/sn15/manual_cmd_vel")
         self.declare_parameter("depth_obstacle_state_topic", "/sn15_depth_scan_projector/state")
         self._output_dir = Path(str(self.get_parameter("output_dir").value)).expanduser()
         if not self._output_dir.is_absolute():
@@ -58,7 +59,14 @@ class RunRecorderNode(Node):
         self._image_count = 0
 
         self.create_subscription(Twist, "/cmd_vel", lambda msg: self._record_twist("cmd_vel", msg), 20)
+        self.create_subscription(Twist, "/cmd_vel_nav", lambda msg: self._record_twist("cmd_vel_nav", msg), 20)
         self.create_subscription(Twist, "/sn15/coverage_cmd_vel", lambda msg: self._record_twist("coverage_cmd_vel", msg), 20)
+        self.create_subscription(
+            Twist,
+            str(self.get_parameter("manual_cmd_vel_topic").value),
+            lambda msg: self._record_twist("manual_cmd_vel", msg),
+            20,
+        )
         self.create_subscription(Twist, "/sn15/safe_cmd_vel", lambda msg: self._record_twist("safe_cmd_vel", msg), 20)
         self.create_subscription(String, "/sn15_drive_bridge/state", lambda msg: self._record_string("drive_bridge_state", msg), 20)
         self.create_subscription(String, "/sn15_safety_gate/state", lambda msg: self._record_string("safety_gate_state", msg), 20)
@@ -71,6 +79,7 @@ class RunRecorderNode(Node):
         )
         self.create_subscription(String, "/sn15_round_trip_mission/state", lambda msg: self._record_string("mission_state", msg), 20)
         self.create_subscription(String, "/sn15_coverage_sweep/state", lambda msg: self._record_string("coverage_sweep_state", msg), 20)
+        self.create_subscription(String, "/sn15_exploration_mission/state", lambda msg: self._record_string("exploration_mission_state", msg), 20)
         self.create_subscription(Twist, "/sn15/collision_cmd_vel", lambda msg: self._record_twist("collision_cmd_vel", msg), 20)
         self.create_subscription(Odometry, str(self.get_parameter("odom_topic").value), self._record_odom, 20)
         self.create_subscription(

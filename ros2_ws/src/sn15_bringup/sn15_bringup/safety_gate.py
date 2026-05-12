@@ -8,11 +8,25 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
-from sn15_bringup.safety_gate_core import SafetyGateConfig, clamp_velocity
+from sn15_bringup.safety_gate_core import (
+    DirectionalDepthSafetyConfig,
+    DirectionalDepthSafetyLatchConfig,
+    DirectionalDepthSafetyLatchState,
+    DirectionalDepthSafetyState,
+    SafetyGateConfig,
+    apply_motion_deadband,
+    apply_directional_depth_safety,
+    clamp_linear_velocity,
+    clamp_velocity,
+    scan_directional_depth_safety_state,
+    update_directional_depth_safety_latch,
+)
 
 
 class SafetyCmdVelGate(Node):
@@ -22,27 +36,68 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("zero_publish_period_s", 0.05)
         self.declare_parameter("state_publish_period_s", 1.0)
         self.declare_parameter("max_linear_mps", 0.12)
+        self.declare_parameter("max_reverse_linear_mps", 0.0)
         self.declare_parameter("max_angular_radps", 0.25)
+        self.declare_parameter("linear_deadband_mps", 0.015)
+        self.declare_parameter("angular_deadband_radps", 0.06)
         self.declare_parameter("enforce_vslam_health", True)
+        self.declare_parameter("directional_depth_safety_enabled", True)
+        self.declare_parameter("directional_depth_forward_stop_distance_m", 0.46)
+        self.declare_parameter("directional_depth_forward_half_angle_rad", 0.42)
+        self.declare_parameter("directional_depth_forward_corridor_start_m", -0.05)
+        self.declare_parameter("directional_depth_forward_corridor_stop_m", 0.85)
+        self.declare_parameter("directional_depth_forward_corridor_half_width_m", 0.48)
+        self.declare_parameter("directional_depth_rotation_swept_radius_m", 0.40)
+        self.declare_parameter("directional_depth_min_blocked_points", 2)
+        self.declare_parameter("directional_depth_block_turning_when_front_blocked", True)
+        self.declare_parameter("directional_depth_trigger_consecutive_scans", 3)
+        self.declare_parameter("directional_depth_release_consecutive_scans", 6)
         self.config = SafetyGateConfig(
             watchdog_timeout_s=float(self.get_parameter("watchdog_timeout_s").value),
             zero_publish_period_s=float(self.get_parameter("zero_publish_period_s").value),
             state_publish_period_s=float(self.get_parameter("state_publish_period_s").value),
             max_linear_mps=float(self.get_parameter("max_linear_mps").value),
+            max_reverse_linear_mps=float(self.get_parameter("max_reverse_linear_mps").value),
             max_angular_radps=float(self.get_parameter("max_angular_radps").value),
+            linear_deadband_mps=float(self.get_parameter("linear_deadband_mps").value),
+            angular_deadband_radps=float(self.get_parameter("angular_deadband_radps").value),
         )
         self.config.validate()
+        self.depth_config = DirectionalDepthSafetyConfig(
+            enabled=bool(self.get_parameter("directional_depth_safety_enabled").value),
+            forward_stop_distance_m=float(self.get_parameter("directional_depth_forward_stop_distance_m").value),
+            forward_half_angle_rad=float(self.get_parameter("directional_depth_forward_half_angle_rad").value),
+            forward_corridor_start_m=float(self.get_parameter("directional_depth_forward_corridor_start_m").value),
+            forward_corridor_stop_m=float(self.get_parameter("directional_depth_forward_corridor_stop_m").value),
+            forward_corridor_half_width_m=float(
+                self.get_parameter("directional_depth_forward_corridor_half_width_m").value
+            ),
+            rotation_swept_radius_m=float(self.get_parameter("directional_depth_rotation_swept_radius_m").value),
+            min_blocked_points=int(self.get_parameter("directional_depth_min_blocked_points").value),
+            block_turning_when_front_blocked=bool(
+                self.get_parameter("directional_depth_block_turning_when_front_blocked").value
+            ),
+        )
+        self.depth_config.validate()
+        self.depth_latch_config = DirectionalDepthSafetyLatchConfig(
+            trigger_consecutive_scans=int(self.get_parameter("directional_depth_trigger_consecutive_scans").value),
+            release_consecutive_scans=int(self.get_parameter("directional_depth_release_consecutive_scans").value),
+        )
+        self.depth_latch_config.validate()
         self._estopped = True
         self._estop_reason = "startup latch"
         self._last_input_s: float | None = None
         self._last_state_publish_s = 0.0
         self._last_state_payload: dict[str, object] = {}
         self._vslam_ever_ready = False
+        self._depth_state: DirectionalDepthSafetyState | None = None
+        self._depth_latch = DirectionalDepthSafetyLatchState()
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
         state_qos = QoSProfile(depth=1)
         state_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
         self._state_pub = self.create_publisher(String, "~/state", state_qos)
         self._cmd_sub = self.create_subscription(Twist, "cmd_vel_in", self._on_cmd_vel, 10)
+        self._scan_sub = self.create_subscription(LaserScan, "obstacle_scan", self._on_obstacle_scan, qos_profile_sensor_data)
         self._estop_sub = self.create_subscription(Bool, "~/estop_cmd", self._on_estop_cmd, 10)
         self._reset_sub = self.create_subscription(Bool, "~/reset_cmd", self._on_reset_cmd, 10)
         self._vslam_health_sub = self.create_subscription(String, "/sn15_vslam_gate/health", self._on_vslam_health, state_qos)
@@ -59,14 +114,57 @@ class SafetyCmdVelGate(Node):
             self._publish_state("blocked", detail=self._estop_reason)
             return
         limited = self._clamp_twist(msg)
+        limited.linear.x, limited.angular.z, depth_blocked = apply_directional_depth_safety(
+            float(limited.linear.x),
+            float(limited.angular.z),
+            depth_state=self._depth_state,
+            config=self.depth_config,
+            front_blocked_override=self._depth_latch.blocked if self._depth_state is not None else None,
+        )
+        limited.linear.x, limited.angular.z = apply_motion_deadband(
+            float(limited.linear.x),
+            float(limited.angular.z),
+            config=self.config,
+        )
         self._cmd_pub.publish(limited)
+        depth_fields: dict[str, object] = {}
+        if self._depth_state is not None:
+            depth_fields = {
+                "front_depth_min_m": self._depth_state.min_front_range_m,
+                "front_depth_blocked_points": self._depth_state.blocked_points,
+                "front_depth_valid_points": self._depth_state.valid_points,
+                "corridor_depth_min_m": self._depth_state.min_corridor_range_m,
+                "corridor_depth_blocked_points": self._depth_state.corridor_blocked_points,
+                "rotation_depth_min_m": self._depth_state.min_rotation_range_m,
+                "rotation_depth_blocked_points": self._depth_state.rotation_blocked_points,
+                "raw_front_depth_blocked": self._depth_state.front_blocked,
+                "latched_front_depth_blocked": self._depth_latch.blocked,
+                "front_depth_trigger_count": self._depth_latch.trigger_count,
+                "front_depth_release_count": self._depth_latch.release_count,
+            }
         self._publish_state(
-            "forwarded",
+            "directional_depth_blocked" if depth_blocked else "forwarded",
             linear_x=limited.linear.x,
             angular_z=limited.angular.z,
             raw_linear_x=msg.linear.x,
             raw_angular_z=msg.angular.z,
             clamped=limited.linear.x != msg.linear.x or limited.angular.z != msg.angular.z,
+            **depth_fields,
+        )
+
+    def _on_obstacle_scan(self, msg: LaserScan) -> None:
+        self._depth_state = scan_directional_depth_safety_state(
+            tuple(float(value) for value in msg.ranges),
+            angle_min=float(msg.angle_min),
+            angle_increment=float(msg.angle_increment),
+            range_min=float(msg.range_min),
+            range_max=float(msg.range_max),
+            config=self.depth_config,
+        )
+        self._depth_latch = update_directional_depth_safety_latch(
+            self._depth_latch,
+            raw_blocked=self._depth_state.front_blocked,
+            config=self.depth_latch_config,
         )
 
     def _on_timer(self) -> None:
@@ -142,7 +240,11 @@ class SafetyCmdVelGate(Node):
 
     def _clamp_twist(self, msg: Twist) -> Twist:
         limited = Twist()
-        limited.linear.x = clamp_velocity(float(msg.linear.x), self.config.max_linear_mps)
+        limited.linear.x = clamp_linear_velocity(
+            float(msg.linear.x),
+            self.config.max_linear_mps,
+            self.config.max_reverse_linear_mps,
+        )
         limited.linear.y = 0.0
         limited.linear.z = 0.0
         limited.angular.x = 0.0

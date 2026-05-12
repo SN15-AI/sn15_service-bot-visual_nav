@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image, ImageDraw
 
 from sn15_camera.recorder import DatasetRecorder
@@ -37,7 +37,6 @@ from sn15_drive.four_inch_canalyst import (
     send_repeated_frame,
     twist_to_rpm,
 )
-from sn15_mapping.canonical_map import CanonicalUpdateConfig, MapAlignment, bootstrap_canonical_from_run_map_update, export_canonical_map
 from sn15_mapping.calibration import CameraIntrinsics, intrinsics_from_calibration_json
 from sn15_mapping.depth_projector import DepthProjectionConfig, DepthProjectionResult, DepthToGridProjector
 from sn15_mapping.map_annotations import (
@@ -48,12 +47,12 @@ from sn15_mapping.map_annotations import (
     build_path_preview,
     load_annotations,
     load_canonical_grid,
+    load_ros_static_map_metadata,
     path_to_payload,
     pixel_to_world,
     save_annotations,
     suggest_path_preview,
 )
-from sn15_mapping.run_map_updater import RunMapUpdateConfig, complete_run_map_update, update_map_from_run_events
 from sn15_navigation.controller import VelocityCommand
 from sn15_navigation.occupancy_grid import FREE, OCCUPIED, UNKNOWN, GridCell, OccupancyGrid
 
@@ -78,7 +77,7 @@ class WebTeleopConfig:
     drive_confirm: str = ""
     survey_root: str = "data/runs/web_surveys"
     run_root: str = "data/runs"
-    canonical_map_dir: str = "data/maps/current"
+    canonical_map_dir: str = "maps/vijayawada_office_keepout_mask.yaml"
     autonomous_navigation: bool = False
     navigation_confirm: str = ""
     ros_pose_bridge: bool = True
@@ -1733,10 +1732,33 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
 
     @app.get("/api/maps")
     async def maps() -> JSONResponse:
-        maps = list_generated_maps(Path(config.survey_root))
-        maps.extend(list_run_map_updates(Path(config.run_root)))
-        maps.sort(key=lambda item: float(item.get("generated_time_s") or 0.0), reverse=True)
-        return JSONResponse({"maps": maps})
+        current = load_canonical_map(Path(config.canonical_map_dir))
+        if not current.get("available"):
+            return JSONResponse({"maps": []})
+        metadata = current["metadata"]
+        return JSONResponse(
+            {
+                "maps": [
+                    {
+                        "survey_name": metadata.get("source_survey", "static_floor_map"),
+                        "map_kind": "static_map",
+                        "display_name": metadata.get("source_survey", "Static floor map"),
+                        "survey_dir": str(config.canonical_map_dir),
+                        "image_url": "/api/canonical-map/image",
+                        "report_url": "/api/canonical-map",
+                        "generated_time_s": Path(config.canonical_map_dir).stat().st_mtime,
+                        "duration_s": None,
+                        "frame_counts": {},
+                        "processed_depth_frames": None,
+                        "occupied_points": None,
+                        "trajectory_length_m": None,
+                        "estimated_loop_closure_error_m": None,
+                        "map_width_px": metadata.get("width_px"),
+                        "map_height_px": metadata.get("height_px"),
+                    }
+                ]
+            }
+        )
 
     @app.get("/api/vslam/diagnostics")
     async def vslam_diagnostics() -> JSONResponse:
@@ -1778,98 +1800,20 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
             }
         )
 
-    @app.get("/api/maps/{survey_name}/image")
-    async def map_image(survey_name: str) -> FileResponse:
-        path = _safe_survey_dir(Path(config.survey_root), survey_name) / "floor_map" / "floor_map.png"
-        if not path.exists():
-            return FileResponse(STATIC_DIR / "missing-map.png", status_code=404)
-        return FileResponse(path)
-
-    @app.get("/api/maps/{survey_name}/report")
-    async def map_report(survey_name: str) -> JSONResponse:
-        report_path = _safe_survey_dir(Path(config.survey_root), survey_name) / "floor_map" / "floor_map_report.json"
-        if not report_path.exists():
-            return JSONResponse({"error": "map report not found"}, status_code=404)
-        return JSONResponse(json.loads(report_path.read_text(encoding="utf-8")))
-
-    @app.get("/api/run-map-updates/{run_name}/image")
-    async def run_map_update_image(run_name: str) -> FileResponse:
-        path = _safe_survey_dir(Path(config.run_root), run_name) / "map_update" / "run_map_update.png"
-        if not path.exists():
-            return FileResponse(STATIC_DIR / "missing-map.png", status_code=404)
-        return FileResponse(path)
-
-    @app.get("/api/run-map-updates/{run_name}/report")
-    async def run_map_update_report(run_name: str) -> JSONResponse:
-        report_path = _safe_survey_dir(Path(config.run_root), run_name) / "map_update" / "run_map_update_report.json"
-        if not report_path.exists():
-            return JSONResponse({"error": "run map update report not found"}, status_code=404)
-        return JSONResponse(json.loads(report_path.read_text(encoding="utf-8")))
-
-    @app.post("/api/run-map-updates/{run_name}/promote")
-    async def promote_run_map_update(run_name: str, payload: dict[str, Any] | None = None) -> JSONResponse:
-        payload = payload or {}
-        run_dir = _safe_survey_dir(Path(config.run_root), run_name)
-        try:
-            result = complete_run_map_update(
-                run_dir,
-                canonical_dir=Path(config.canonical_map_dir),
-                update_config=RunMapUpdateConfig(
-                    resolution_m=float(payload.get("resolution_m", 0.05)),
-                    scan_stride=int(payload.get("scan_stride", 1)),
-                ),
-                promotion_config=CanonicalUpdateConfig(
-                    min_used_scans=int(payload.get("min_used_scans", 10)),
-                    min_evidence_cells=int(payload.get("min_evidence_cells", 100)),
-                    min_trajectory_length_m=float(payload.get("min_trajectory_length_m", 0.05)),
-                    min_nonzero_command_samples=int(payload.get("min_nonzero_command_samples", 3)),
-                    min_real_drive_command_samples=int(payload.get("min_real_drive_command_samples", 3)),
-                    min_imu_samples=int(payload.get("min_imu_samples", 10)),
-                    min_active_imu_samples=int(payload.get("min_active_imu_samples", 3)),
-                ),
-            )
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
-        return JSONResponse(result)
-
-    @app.post("/api/run-map-updates/{run_name}/bootstrap-canonical")
-    async def bootstrap_run_map_update(run_name: str, payload: dict[str, Any] | None = None) -> JSONResponse:
-        payload = payload or {}
-        run_dir = _safe_survey_dir(Path(config.run_root), run_name)
-        try:
-            if not (run_dir / "map_update" / "run_map_update_report.json").exists():
-                update_map_from_run_events(
-                    run_dir,
-                    run_dir / "map_update",
-                    RunMapUpdateConfig(
-                        resolution_m=float(payload.get("resolution_m", 0.05)),
-                        scan_stride=int(payload.get("scan_stride", 1)),
-                    ),
-                )
-            report = bootstrap_canonical_from_run_map_update(
-                run_dir,
-                Path(config.canonical_map_dir),
-                config=CanonicalUpdateConfig(
-                    min_used_scans=int(payload.get("min_used_scans", 10)),
-                    min_evidence_cells=int(payload.get("min_evidence_cells", 100)),
-                    min_trajectory_length_m=float(payload.get("min_trajectory_length_m", 1.0)),
-                    min_nonzero_command_samples=int(payload.get("min_nonzero_command_samples", 3)),
-                    min_real_drive_command_samples=int(payload.get("min_real_drive_command_samples", 3)),
-                    min_imu_samples=int(payload.get("min_imu_samples", 10)),
-                    min_active_imu_samples=int(payload.get("min_active_imu_samples", 3)),
-                ),
-            )
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
-        return JSONResponse({"canonical_bootstrap": asdict(report)})
-
     @app.get("/api/canonical-map")
     async def canonical_map() -> JSONResponse:
         return JSONResponse(load_canonical_map(Path(config.canonical_map_dir)))
 
     @app.get("/api/canonical-map/image")
-    async def canonical_map_image() -> FileResponse:
-        image_path = Path(config.canonical_map_dir) / "map.png"
+    async def canonical_map_image() -> Response:
+        map_path = Path(config.canonical_map_dir)
+        if map_path.suffix.lower() in {".yaml", ".yml"}:
+            metadata = load_ros_static_map_metadata(map_path)
+            image = Image.open(metadata["_image_path"]).convert("L")
+            output = io.BytesIO()
+            image.save(output, format="PNG")
+            return Response(output.getvalue(), media_type="image/png")
+        image_path = map_path / "map.png"
         if not image_path.exists():
             return FileResponse(STATIC_DIR / "missing-map.png", status_code=404)
         return FileResponse(image_path)
@@ -2008,22 +1952,6 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
         except (KeyError, TypeError, ValueError, MapContractError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
-    @app.post("/api/canonical-map/{survey_name}")
-    async def set_canonical_map(survey_name: str, payload: dict[str, Any]) -> JSONResponse:
-        survey_dir = _safe_survey_dir(Path(config.survey_root), survey_name)
-        report = export_canonical_map(
-            survey_dir,
-            Path(config.canonical_map_dir),
-            MapAlignment(
-                rotation_deg=float(payload.get("rotation_deg", 0.0)),
-                scale=float(payload.get("scale", 1.0)),
-                origin_x_m=float(payload.get("origin_x_m", 0.0)),
-                origin_y_m=float(payload.get("origin_y_m", 0.0)),
-                yaw_offset_deg=float(payload.get("yaw_offset_deg", 0.0)),
-            ),
-        )
-        return JSONResponse(asdict(report))
-
     @app.websocket("/ws/control")
     async def control_socket(websocket: WebSocket) -> None:
         await websocket.accept()
@@ -2138,76 +2066,18 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
     return app
 
 
-def list_generated_maps(survey_root: Path) -> list[dict[str, Any]]:
-    if not survey_root.exists():
-        return []
-    maps: list[dict[str, Any]] = []
-    for survey_dir in sorted((path for path in survey_root.iterdir() if path.is_dir()), key=lambda path: path.stat().st_mtime, reverse=True):
-        map_path = survey_dir / "floor_map" / "floor_map.png"
-        report_path = survey_dir / "floor_map" / "floor_map_report.json"
-        manifest_path = survey_dir / "manifest.json"
-        if not map_path.exists():
-            continue
-        report = _read_json_if_exists(report_path)
-        manifest = _read_json_if_exists(manifest_path)
-        maps.append(
-            {
-                "survey_name": survey_dir.name,
-                "map_kind": "floor_map",
-                "display_name": survey_dir.name,
-                "survey_dir": str(survey_dir),
-                "image_url": f"/api/maps/{survey_dir.name}/image",
-                "report_url": f"/api/maps/{survey_dir.name}/report",
-                "generated_time_s": map_path.stat().st_mtime,
-                "duration_s": manifest.get("duration_s"),
-                "frame_counts": manifest.get("frame_counts", {}),
-                "processed_depth_frames": report.get("processed_depth_frames"),
-                "occupied_points": report.get("occupied_points"),
-                "trajectory_length_m": report.get("trajectory_length_m"),
-                "estimated_loop_closure_error_m": report.get("estimated_loop_closure_error_m"),
-                "map_width_px": report.get("map_width_px"),
-                "map_height_px": report.get("map_height_px"),
-            }
-        )
-    return maps
-
-
-def list_run_map_updates(run_root: Path) -> list[dict[str, Any]]:
-    if not run_root.exists():
-        return []
-    maps: list[dict[str, Any]] = []
-    for run_dir in sorted((path for path in run_root.iterdir() if path.is_dir()), key=lambda path: path.stat().st_mtime, reverse=True):
-        map_path = run_dir / "map_update" / "run_map_update.png"
-        report_path = run_dir / "map_update" / "run_map_update_report.json"
-        if not map_path.exists():
-            continue
-        report = _read_json_if_exists(report_path)
-        maps.append(
-            {
-                "survey_name": run_dir.name,
-                "map_kind": "run_update",
-                "display_name": f"{run_dir.name} evidence",
-                "survey_dir": str(run_dir),
-                "image_url": f"/api/run-map-updates/{run_dir.name}/image",
-                "report_url": f"/api/run-map-updates/{run_dir.name}/report",
-                "generated_time_s": map_path.stat().st_mtime,
-                "duration_s": None,
-                "frame_counts": {},
-                "processed_depth_frames": None,
-                "occupied_points": report.get("occupied_cells"),
-                "trajectory_length_m": None,
-                "estimated_loop_closure_error_m": None,
-                "map_width_px": report.get("width_px"),
-                "map_height_px": report.get("height_px"),
-                "used_scans": report.get("used_scans"),
-                "free_cells": report.get("free_cells"),
-                "occupied_cells": report.get("occupied_cells"),
-            }
-        )
-    return maps
-
-
 def load_canonical_map(canonical_dir: Path) -> dict[str, Any]:
+    if canonical_dir.suffix.lower() in {".yaml", ".yml"}:
+        try:
+            metadata = load_ros_static_map_metadata(canonical_dir)
+        except Exception:
+            return {"available": False}
+        return {
+            "available": True,
+            "metadata": {key: value for key, value in metadata.items() if not key.startswith("_")},
+            "image_url": "/api/canonical-map/image",
+        }
+
     metadata_path = canonical_dir / "map.json"
     if not metadata_path.exists():
         return {"available": False}
@@ -2219,16 +2089,6 @@ def load_canonical_map(canonical_dir: Path) -> dict[str, Any]:
     }
 
 
-def _safe_survey_dir(survey_root: Path, survey_name: str) -> Path:
-    if "/" in survey_name or "\\" in survey_name or survey_name in ("", ".", ".."):
-        raise ValueError("invalid survey name")
-    survey_dir = (survey_root / survey_name).resolve()
-    root = survey_root.resolve()
-    if root not in survey_dir.parents and survey_dir != root:
-        raise ValueError("invalid survey path")
-    return survey_dir
-
-
 def _read_json_if_exists(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
@@ -2236,6 +2096,8 @@ def _read_json_if_exists(path: Path) -> dict[str, Any]:
 
 
 def _live_pose_path(canonical_dir: Path) -> Path:
+    if canonical_dir.suffix.lower() in {".yaml", ".yml"}:
+        return canonical_dir.with_name(f"{canonical_dir.stem}.live_pose.json")
     return canonical_dir / "live_pose.json"
 
 
@@ -2257,7 +2119,8 @@ def _restore_live_pose(live_pose: LiveMapPose, canonical_dir: Path) -> None:
 def _save_live_pose(canonical_dir: Path, status: dict[str, Any]) -> None:
     if not status.get("available"):
         return
-    canonical_dir.mkdir(parents=True, exist_ok=True)
+    pose_path = _live_pose_path(canonical_dir)
+    pose_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "format": "sn15_live_map_pose_v1",
         "available": True,
@@ -2268,7 +2131,7 @@ def _save_live_pose(canonical_dir: Path, status: dict[str, Any]) -> None:
         "yaw_rad": status.get("yaw_rad", 0.0),
         "updated_wall_time_s": time(),
     }
-    _live_pose_path(canonical_dir).write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    pose_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
 
 
 def _yaw_from_quaternion(x: float, y: float, z: float, w: float) -> float:
@@ -2618,7 +2481,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--drive-confirm", default="")
     parser.add_argument("--survey-root", default="data/runs/web_surveys")
     parser.add_argument("--run-root", default="data/runs")
-    parser.add_argument("--canonical-map-dir", default="data/maps/current")
+    parser.add_argument("--canonical-map-dir", default="maps/vijayawada_office_keepout_mask.yaml")
     parser.add_argument("--enable-autonomous-navigation", dest="autonomous_navigation", action="store_true")
     parser.add_argument("--navigation-confirm", default="")
     parser.add_argument("--disable-ros-pose-bridge", dest="ros_pose_bridge", action="store_false")

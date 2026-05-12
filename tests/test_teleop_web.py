@@ -24,8 +24,6 @@ from sn15_web.teleop_server import (
     _restore_live_pose,
     _save_live_pose,
     _yaw_from_quaternion,
-    list_generated_maps,
-    list_run_map_updates,
     load_canonical_map,
     occupancy_grid_to_image,
     static_maneuver_report,
@@ -704,45 +702,7 @@ class LiveIsaacVslamPublisherTests(unittest.TestCase):
         self.assertTrue(any("hard-stale" in failure for failure in diagnostics["gate_failures"]))
 
 
-class GeneratedMapsTests(unittest.TestCase):
-    def test_lists_generated_floor_maps(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            survey = root / "survey_test"
-            map_dir = survey / "floor_map"
-            map_dir.mkdir(parents=True)
-            (map_dir / "floor_map.png").write_bytes(b"png")
-            (map_dir / "floor_map_report.json").write_text('{"processed_depth_frames": 3, "occupied_points": 4}', encoding="utf-8")
-            (survey / "manifest.json").write_text('{"duration_s": 5.0, "frame_counts": {"rgb": 2}}', encoding="utf-8")
-
-            maps = list_generated_maps(root)
-
-            self.assertEqual(len(maps), 1)
-            self.assertEqual(maps[0]["survey_name"], "survey_test")
-            self.assertEqual(maps[0]["processed_depth_frames"], 3)
-            self.assertEqual(maps[0]["duration_s"], 5.0)
-            self.assertEqual(maps[0]["map_kind"], "floor_map")
-
-    def test_lists_run_map_updates(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            run = root / "run_test"
-            map_dir = run / "map_update"
-            map_dir.mkdir(parents=True)
-            (map_dir / "run_map_update.png").write_bytes(b"png")
-            (map_dir / "run_map_update_report.json").write_text(
-                '{"used_scans": 7, "free_cells": 11, "occupied_cells": 5, "width_px": 20, "height_px": 10}',
-                encoding="utf-8",
-            )
-
-            maps = list_run_map_updates(root)
-
-            self.assertEqual(len(maps), 1)
-            self.assertEqual(maps[0]["survey_name"], "run_test")
-            self.assertEqual(maps[0]["map_kind"], "run_update")
-            self.assertEqual(maps[0]["used_scans"], 7)
-            self.assertEqual(maps[0]["occupied_cells"], 5)
-
+class StaticMapTests(unittest.TestCase):
     def test_loads_canonical_map_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             current = Path(tmp)
@@ -752,6 +712,23 @@ class GeneratedMapsTests(unittest.TestCase):
 
             self.assertTrue(payload["available"])
             self.assertEqual(payload["metadata"]["source_survey"], "survey_test")
+
+    def test_loads_ros_static_map_yaml_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            Image.new("L", (4, 3), 255).save(root / "floor.pgm")
+            yaml_path = root / "floor.yaml"
+            yaml_path.write_text(
+                "image: floor.pgm\nmode: trinary\nresolution: 0.05\norigin: [-1.0, -2.0, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n",
+                encoding="utf-8",
+            )
+
+            payload = load_canonical_map(yaml_path)
+
+            self.assertTrue(payload["available"])
+            self.assertEqual(payload["metadata"]["source_survey"], "floor")
+            self.assertEqual(payload["metadata"]["width_px"], 4)
+            self.assertEqual(payload["metadata"]["origin_x_m"], -1.0)
 
 
 if __name__ == "__main__":

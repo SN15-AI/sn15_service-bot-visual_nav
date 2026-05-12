@@ -21,6 +21,7 @@ from sn15_bringup.coverage_sweep_core import (
     CoverageSweepConfig,
     CoverageSweepState,
     SweepPose,
+    is_executable_motion,
     is_fail_closed_stop_scan,
     scan_sector_clearance,
     update_coverage_sweep,
@@ -75,6 +76,8 @@ class CoverageSweepNode(Node):
         self.declare_parameter("drive_ack_grace_s", 0.5, dynamic)
         self.declare_parameter("safety_filter_grace_s", 5.0, dynamic)
         self.declare_parameter("safety_startup_grace_s", 3.0, dynamic)
+        self.declare_parameter("executable_linear_deadband_mps", 0.015, dynamic)
+        self.declare_parameter("executable_angular_deadband_radps", 0.06, dynamic)
         self.declare_parameter("period_s", 0.05, dynamic)
         self.declare_parameter("shutdown_on_terminal_state", False)
 
@@ -211,12 +214,12 @@ class CoverageSweepNode(Node):
         linear = float(result.get("linear_mps") or 0.0)
         angular = float(result.get("angular_radps") or 0.0)
         backend = str(result.get("backend") or "")
-        if bool(result.get("accepted")) and backend and backend != "null" and (abs(linear) > 1.0e-4 or abs(angular) > 1.0e-4):
+        if bool(result.get("accepted")) and backend and backend != "null" and self._is_executable_motion(linear, angular):
             self._last_drive_ack_s = monotonic()
             self._last_drive_ack_payload = payload
 
     def _on_safe_cmd_vel(self, msg: Twist) -> None:
-        if abs(float(msg.linear.x)) > 1.0e-4 or abs(float(msg.angular.z)) > 1.0e-4:
+        if self._is_executable_motion(float(msg.linear.x), float(msg.angular.z)):
             self._last_nonzero_safe_command_s = monotonic()
 
     def _tick(self) -> None:
@@ -306,7 +309,7 @@ class CoverageSweepNode(Node):
         twist.linear.x = linear_mps
         twist.angular.z = angular_radps
         self.cmd_pub.publish(twist)
-        if abs(linear_mps) > 1.0e-4 or abs(angular_radps) > 1.0e-4:
+        if self._is_executable_motion(linear_mps, angular_radps):
             if self._last_nonzero_command_s <= 0.0 or self._last_drive_ack_s >= self._last_nonzero_safe_command_s >= self._last_nonzero_command_s:
                 self._last_nonzero_command_s = now_s
         else:
@@ -350,6 +353,14 @@ class CoverageSweepNode(Node):
         if now_s - self._last_nonzero_safe_command_s > ack_grace_s and self._last_drive_ack_s < self._last_nonzero_safe_command_s:
             return "drive bridge did not acknowledge nonzero safe command"
         return ""
+
+    def _is_executable_motion(self, linear_mps: float, angular_radps: float) -> bool:
+        return is_executable_motion(
+            linear_mps,
+            angular_radps,
+            linear_deadband_mps=float(self.get_parameter("executable_linear_deadband_mps").value),
+            angular_deadband_radps=float(self.get_parameter("executable_angular_deadband_radps").value),
+        )
 
     def _publish_state(self, reason: str, linear_mps: float, angular_radps: float, clearance: object | None) -> None:
         self.state_pub.publish(

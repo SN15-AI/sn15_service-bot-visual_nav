@@ -800,7 +800,7 @@
         <aside class="side">
           <section class="panel">
             <div class="label-row">
-              <strong>Generated map</strong>
+              <strong>Live local map</strong>
               <span class="stream-toggles">
                 <label><input id="stream-map-enabled" type="checkbox" /> Map</label>
                 <span id="map-seq">off</span>
@@ -814,7 +814,7 @@
               <div class="metric"><span>Depth validity</span><strong id="depth-ratio">n/a</strong></div>
               <div class="metric"><span>IMU gyro z</span><strong id="gyro-z">n/a</strong></div>
             </div>
-            <div id="map-notice" class="notice">Local map only. Start a survey recording before driving a full-floor loop.</div>
+            <div id="map-notice" class="notice">Live local obstacle view. The floor plan comes from the static masked map.</div>
           </section>
           <section class="panel">
             <div class="label-row">
@@ -836,7 +836,7 @@
           </section>
           <section class="panel">
             <div class="label-row">
-              <strong>Survey recording</strong>
+              <strong>Blackbox recording</strong>
               <span id="survey-state">idle</span>
             </div>
             <div class="survey-actions">
@@ -855,10 +855,10 @@
         </aside>
         <section class="maps-page">
           <div class="label-row">
-            <strong>Generated Floor Maps</strong>
+            <strong>Static Floor Map</strong>
             <button id="refresh-maps">Refresh</button>
           </div>
-          <div id="canonical-summary" class="current-map-panel current-map-empty">No canonical map exported yet.</div>
+          <div id="canonical-summary" class="current-map-panel current-map-empty">No static map loaded yet.</div>
           <div id="maps-grid" class="maps-grid"></div>
         </section>
         <section class="editor-page">
@@ -1137,7 +1137,7 @@
           notice.textContent = "Depth is currently invalid, so the local map is not useful for mapping yet.";
           notice.className = "notice warn";
         } else {
-          notice.textContent = "Local map only. Record a slow closed-loop survey to build the full-floor map offline.";
+          notice.textContent = "Live local obstacle view. The floor plan comes from the static masked map.";
           notice.className = "notice";
         }
         updateEditorInfo();
@@ -1209,7 +1209,7 @@
           const currentSurvey = canonical && canonical.available ? canonical.metadata.source_survey : "";
           const maps = payload.maps || [];
           if (maps.length === 0) {
-            grid.innerHTML = "<div class=\"notice\">No generated floor maps found yet.</div>";
+            grid.innerHTML = "<div class=\"notice\">No static floor map found.</div>";
             return;
           }
           grid.innerHTML = "";
@@ -1222,27 +1222,11 @@
             const length = item.trajectory_length_m == null ? "n/a" : `${item.trajectory_length_m.toFixed(2)} m`;
             const duration = item.duration_s == null ? "n/a" : `${item.duration_s.toFixed(1)} s`;
             const title = item.display_name || item.survey_name;
-            const scanMetric = isRunUpdate
-              ? `<div class="metric"><span>Used scans</span><strong>${item.used_scans || "n/a"}</strong></div>
-                 <div class="metric"><span>Free cells</span><strong>${item.free_cells || "n/a"}</strong></div>`
-              : `<div class="metric"><span>Depth frames</span><strong>${item.processed_depth_frames || "n/a"}</strong></div>
-                 <div class="metric"><span>Occupied points</span><strong>${item.occupied_points || "n/a"}</strong></div>`;
-            const actions = isRunUpdate ? `
-              <div class="alignment-grid">
-                <button data-action="promote-run" data-run="${item.survey_name}">Verify + Promote</button>
-                <button data-action="bootstrap-run" data-run="${item.survey_name}">Make Canonical</button>
-              </div>` : `
-              <div class="alignment-grid">
-                <label>Rotate deg<input data-field="rotation_deg" type="number" step="1" value="0"></label>
-                <label>Scale<input data-field="scale" type="number" step="0.05" value="1"></label>
-                <label>Yaw deg<input data-field="yaw_offset_deg" type="number" step="1" value="0"></label>
-                <label>Origin X<input data-field="origin_x_m" type="number" step="0.05" value="0"></label>
-                <label>Origin Y<input data-field="origin_y_m" type="number" step="0.05" value="0"></label>
-                <button data-action="canonical" data-survey="${item.survey_name}">Set Current</button>
-              </div>`;
+            const scanMetric = `<div class="metric"><span>Map width</span><strong>${item.map_width_px || "n/a"}</strong></div>
+                 <div class="metric"><span>Map height</span><strong>${item.map_height_px || "n/a"}</strong></div>`;
             card.innerHTML = `
               <div class="label-row"><strong>${title}</strong><span>${isCurrent ? '<span class="badge">CURRENT</span>' : ''}${isRunUpdate ? '<span class="badge">RUN EVIDENCE</span>' : ''} <a href="${item.report_url}" target="_blank" rel="noreferrer">report</a></span></div>
-              <img class="generated-map-thumb" data-title="${title}" data-src="${item.image_url}?t=${Date.now()}" src="${item.image_url}?t=${Date.now()}" alt="Generated map ${title}" />
+              <img class="generated-map-thumb" data-title="${title}" data-src="${item.image_url}?t=${Date.now()}" src="${item.image_url}?t=${Date.now()}" alt="Static map ${title}" />
               <div class="metrics">
                 <div class="metric"><span>Duration</span><strong>${duration}</strong></div>
                 <div class="metric"><span>Trajectory</span><strong>${length}</strong></div>
@@ -1250,98 +1234,32 @@
                 ${scanMetric}
                 <div class="metric"><span>Output</span><strong>${item.survey_dir}</strong></div>
               </div>
-              ${actions}
             `;
             grid.appendChild(card);
           }
           for (const thumb of document.querySelectorAll(".generated-map-thumb")) {
             thumb.addEventListener("click", () => openMapModal(thumb.dataset.title, thumb.dataset.src));
           }
-          for (const button of document.querySelectorAll("button[data-action='canonical']")) {
-            button.addEventListener("click", () => exportCanonicalMap(button));
-          }
-          for (const button of document.querySelectorAll("button[data-action='promote-run']")) {
-            button.addEventListener("click", () => promoteRunMapUpdate(button));
-          }
-          for (const button of document.querySelectorAll("button[data-action='bootstrap-run']")) {
-            button.addEventListener("click", () => bootstrapRunMapUpdate(button));
-          }
         } catch (error) {
           grid.innerHTML = `<div class="notice warn">Failed to load maps: ${error}</div>`;
-        }
-      }
-
-      async function promoteRunMapUpdate(button) {
-        button.disabled = true;
-        const previous = button.textContent;
-        button.textContent = "Verifying...";
-        try {
-          const response = await fetch(`/api/run-map-updates/${button.dataset.run}/promote`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({})
-          });
-          const payload = await response.json();
-          if (!response.ok) throw new Error(payload.error || response.statusText);
-          const promotion = payload.canonical_promotion || {};
-          if (!promotion.promoted) {
-            const failures = promotion.validation && promotion.validation.failures ? promotion.validation.failures.join("; ") : "quality gates rejected this update";
-            alert(`Map update was not promoted: ${failures}`);
-          } else {
-            alert(`Canonical map updated from ${button.dataset.run}.`);
-          }
-          await loadMaps();
-        } catch (error) {
-          alert(`Failed to promote run map update: ${error}`);
-        } finally {
-          button.disabled = false;
-          button.textContent = previous;
-        }
-      }
-
-      async function bootstrapRunMapUpdate(button) {
-        if (!confirm("Replace the current canonical map with this validated run evidence map? The previous canonical map will be archived.")) return;
-        button.disabled = true;
-        const previous = button.textContent;
-        button.textContent = "Validating...";
-        try {
-          const response = await fetch(`/api/run-map-updates/${button.dataset.run}/bootstrap-canonical`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({})
-          });
-          const payload = await response.json();
-          if (!response.ok) throw new Error(payload.error || response.statusText);
-          const bootstrap = payload.canonical_bootstrap || {};
-          if (!bootstrap.bootstrapped) {
-            const failures = bootstrap.validation && bootstrap.validation.failures ? bootstrap.validation.failures.join("; ") : "quality gates rejected this bootstrap";
-            alert(`Canonical map was not replaced: ${failures}`);
-          } else {
-            alert(`Canonical map replaced from ${button.dataset.run}.`);
-          }
-          await loadMaps();
-        } catch (error) {
-          alert(`Failed to bootstrap canonical map: ${error}`);
-        } finally {
-          button.disabled = false;
-          button.textContent = previous;
         }
       }
 
       function updateCanonicalSummary(payload) {
         const el = document.getElementById("canonical-summary");
         if (!payload || !payload.available) {
-          el.textContent = "No canonical map exported yet.";
+          el.textContent = "No static map loaded yet.";
           el.className = "current-map-panel current-map-empty";
           return;
         }
         const meta = payload.metadata;
+        const alignment = meta.alignment || { rotation_deg: 0, scale: 1 };
         state.canonical = payload;
         const src = `${payload.image_url}?t=${Date.now()}`;
         el.innerHTML = `
           <div class="map-planner">
             <div class="map-canvas-wrap">
-              <img id="current-map-preview" src="${src}" alt="Current canonical map" />
+              <img id="current-map-preview" src="${src}" alt="Current static map" />
               <canvas id="planner-canvas" aria-label="Navigation path preview"></canvas>
             </div>
             <div class="planner-actions">
@@ -1355,13 +1273,13 @@
           </div>
           <div>
             <div class="current-map-title"><strong>Current Navigation Map</strong><span class="badge">USED BY NAVIGATION</span></div>
-            <p class="current-map-note">This is the active canonical map. The generated maps below are candidates until you press Set Current.</p>
+            <p class="current-map-note">This is the active static navigation map, including the masked no-go zones.</p>
             <div class="metrics">
-              <div class="metric"><span>Source survey</span><strong>${meta.source_survey}</strong></div>
+              <div class="metric"><span>Map source</span><strong>${meta.source_survey}</strong></div>
               <div class="metric"><span>Size</span><strong>${meta.width_px} x ${meta.height_px}</strong></div>
               <div class="metric"><span>Resolution</span><strong>${meta.resolution_m.toFixed(3)} m/px</strong></div>
-              <div class="metric"><span>Rotation</span><strong>${meta.alignment.rotation_deg.toFixed(1)} deg</strong></div>
-              <div class="metric"><span>Scale</span><strong>${meta.alignment.scale.toFixed(2)}</strong></div>
+              <div class="metric"><span>Rotation</span><strong>${alignment.rotation_deg.toFixed(1)} deg</strong></div>
+              <div class="metric"><span>Scale</span><strong>${alignment.scale.toFixed(2)}</strong></div>
               <div class="metric"><span>Origin</span><strong>${meta.origin_x_m.toFixed(2)}, ${meta.origin_y_m.toFixed(2)}</strong></div>
               <div class="metric"><span>Keepout zones</span><strong id="keepout-count">${(state.annotations.zones || []).filter((z) => z.zone_type === "keepout").length}</strong></div>
               <div class="metric"><span>Goals</span><strong id="goal-count">${(state.annotations.goals || []).length}</strong></div>
@@ -1376,31 +1294,8 @@
           </div>
         `;
         el.className = "current-map-panel";
-        document.getElementById("open-current-map").addEventListener("click", () => openMapModal("Current canonical map", src));
+        document.getElementById("open-current-map").addEventListener("click", () => openMapModal("Current static map", src));
         setupPlannerCanvas();
-      }
-
-      async function exportCanonicalMap(button) {
-        const card = button.closest(".map-card");
-        const payload = {};
-        for (const input of card.querySelectorAll("input[data-field]")) {
-          payload[input.dataset.field] = Number(input.value);
-        }
-        button.disabled = true;
-        button.textContent = "Saving";
-        try {
-          const response = await fetch(`/api/canonical-map/${button.dataset.survey}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-          });
-          if (!response.ok) throw new Error(await response.text());
-          await loadMaps();
-        } catch (error) {
-          button.disabled = false;
-          button.textContent = "Set Current";
-          alert(`Failed to set canonical map: ${error}`);
-        }
       }
 
       function setupPlannerCanvas() {

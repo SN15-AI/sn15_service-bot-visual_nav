@@ -16,6 +16,7 @@ setup(
                 "config/oakd_pro.yaml",
                 "config/isaac_vslam.yaml",
                 "config/nav2_params.yaml",
+                "config/sn15_nvblox.yaml",
                 "config/fastdds_no_shm.xml",
             ],
         ),
@@ -53,6 +54,9 @@ setup(
             "sn15_coverage_sweep = sn15_bringup.coverage_sweep:main",
             "sn15_gpu_preflight = sn15_bringup.gpu_preflight:main",
             "sn15_learned_freespace_scan = sn15_bringup.learned_freespace_scan:main",
+            "sn15_manual_teleop_relay = sn15_bringup.manual_teleop_relay:main",
+            "sn15_map_odom_anchor = sn15_bringup.map_odom_anchor:main",
+            "sn15_robot_footprint_marker = sn15_bringup.robot_footprint_marker:main",
         ],
     },
 )
