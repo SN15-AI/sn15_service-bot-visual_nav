@@ -10,6 +10,7 @@ import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from std_msgs.msg import String
+from std_srvs.srv import Trigger
 
 from sn15_bringup.drive_bridge_core import DriveBridgeConfig, DriveBridgeRuntime
 
@@ -26,6 +27,8 @@ class DriveBridgeNode(Node):
         self._shutdown_requested = False
         self.state_pub = self.create_publisher(String, "~/state", 10)
         self.cmd_sub = self.create_subscription(Twist, "cmd_vel", self._on_cmd_vel, 10)
+        self.unlock_wheels_srv = self.create_service(Trigger, "~/unlock_wheels", self._on_unlock_wheels)
+        self.lock_wheels_srv = self.create_service(Trigger, "~/lock_wheels", self._on_lock_wheels)
         self.command_timer = self.create_timer(float(self.get_parameter("command_period_s").value), self._on_command_timer)
         self.watchdog_timer = self.create_timer(float(self.get_parameter("watchdog_period_s").value), self._on_watchdog)
         self.get_logger().info(f"SN15 drive bridge started with backend={self.runtime.backend_name}")
@@ -100,6 +103,8 @@ class DriveBridgeNode(Node):
     def _on_command_timer(self) -> None:
         if self._shutdown_requested:
             return
+        if self.runtime.wheels_unlocked:
+            return
         elapsed_s = monotonic() - self._last_input_s
         if elapsed_s > float(self.get_parameter("command_timeout_s").value):
             command = (0.0, 0.0)
@@ -131,6 +136,30 @@ class DriveBridgeNode(Node):
                 raise SystemExit(70)
         else:
             self.get_logger().warning(result.reason)
+
+    def _on_unlock_wheels(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        self._latest_cmd = (0.0, 0.0)
+        self._last_sent_cmd = None
+        self._last_input_s = monotonic()
+        result = self.runtime.unlock_wheels()
+        self._publish_result("unlock_wheels", result)
+        response.success = result.accepted
+        response.message = result.reason
+        self._handle_result(result)
+        return response
+
+    def _on_lock_wheels(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        self._latest_cmd = (0.0, 0.0)
+        self._last_sent_cmd = None
+        self._last_input_s = monotonic()
+        result = self.runtime.lock_wheels()
+        self._publish_result("lock_wheels", result)
+        response.success = result.accepted
+        response.message = result.reason
+        self._handle_result(result)
+        return response
 
     def _publish_result(self, event: str, result) -> None:
         payload = {"event": event, "result": asdict(result)}

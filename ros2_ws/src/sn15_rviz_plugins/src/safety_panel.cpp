@@ -4,7 +4,6 @@
 
 #include <QApplication>
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QMetaObject>
 #include <QPushButton>
@@ -18,8 +17,6 @@
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/panel.hpp"
 #include "rviz_common/ros_integration/ros_node_abstraction_iface.hpp"
-#include "std_msgs/msg/bool.hpp"
-#include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
 namespace sn15_rviz_plugins
@@ -33,22 +30,29 @@ public:
   {
     auto * layout = new QVBoxLayout;
 
-    status_label_ = new QLabel("Safety gate: not connected");
+    status_label_ = new QLabel("Home navigator: not connected");
     status_label_->setWordWrap(true);
     layout->addWidget(status_label_);
 
-    auto * button_row = new QHBoxLayout;
-    estop_button_ = new QPushButton("E-STOP");
-    reset_button_ = new QPushButton("Reset Gate");
-    estop_button_->setMinimumHeight(48);
-    reset_button_->setMinimumHeight(48);
-    estop_button_->setStyleSheet("QPushButton { background-color: #b00020; color: white; font-weight: 700; }");
-    reset_button_->setStyleSheet("QPushButton { background-color: #455a64; color: white; font-weight: 600; }");
-    button_row->addWidget(estop_button_);
-    button_row->addWidget(reset_button_);
-    layout->addLayout(button_row);
+    go_home_button_ = new QPushButton("Go Home");
+    go_home_button_->setMinimumHeight(48);
+    go_home_button_->setStyleSheet("QPushButton { background-color: #1565c0; color: white; font-weight: 700; }");
+    layout->addWidget(go_home_button_);
 
-    note_label_ = new QLabel("E-stop latches /sn15_safety_gate and forces zero velocity. Reset only clears the software gate; it does not start motion.");
+    save_home_button_ = new QPushButton("Save Current Pose As Home");
+    save_home_button_->setMinimumHeight(40);
+    layout->addWidget(save_home_button_);
+
+    unlock_wheels_button_ = new QPushButton("Unlock Wheels For Manual Move");
+    unlock_wheels_button_->setMinimumHeight(42);
+    unlock_wheels_button_->setStyleSheet("QPushButton { background-color: #f9a825; color: #111111; font-weight: 700; }");
+    layout->addWidget(unlock_wheels_button_);
+
+    lock_wheels_button_ = new QPushButton("Lock Wheels / Re-arm Drive");
+    lock_wheels_button_->setMinimumHeight(40);
+    layout->addWidget(lock_wheels_button_);
+
+    note_label_ = new QLabel("Go Home stops manual teleop, asks active missions to stop, cancels active Nav2 goals, and sends the saved home pose. Unlock Wheels disables the motor controller so the robot can be pushed by hand; Lock Wheels re-arms the drive.");
     note_label_->setWordWrap(true);
     layout->addWidget(note_label_);
 
@@ -78,8 +82,10 @@ public:
     teleop_keepalive_timer_->setInterval(250);
     connect(teleop_keepalive_timer_, &QTimer::timeout, this, [this]() { sendTeleopKeepalive(); });
 
-    connect(estop_button_, &QPushButton::clicked, this, [this]() { sendEstop(); });
-    connect(reset_button_, &QPushButton::clicked, this, [this]() { sendReset(); });
+    connect(go_home_button_, &QPushButton::clicked, this, [this]() { sendGoHome(); });
+    connect(save_home_button_, &QPushButton::clicked, this, [this]() { sendSaveHome(); });
+    connect(unlock_wheels_button_, &QPushButton::clicked, this, [this]() { sendUnlockWheels(); });
+    connect(lock_wheels_button_, &QPushButton::clicked, this, [this]() { sendLockWheels(); });
     connect(forward_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("forward", forward_button_); });
     connect(back_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("back", back_button_); });
     connect(left_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("left", left_button_); });
@@ -95,30 +101,21 @@ public:
   {
     auto abstraction = getDisplayContext()->getRosNodeAbstraction().lock();
     if (!abstraction) {
-      setStatus("Safety gate: RViz ROS node unavailable");
+      setStatus("Home navigator: RViz ROS node unavailable");
       return;
     }
 
     node_ = abstraction->get_raw_node();
-    estop_pub_ = node_->create_publisher<std_msgs::msg::Bool>("/sn15_safety_gate/estop_cmd", 10);
-    reset_pub_ = node_->create_publisher<std_msgs::msg::Bool>("/sn15_safety_gate/reset_cmd", 10);
-    estop_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_safety_gate/estop");
-    reset_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_safety_gate/reset");
+    go_home_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_home_navigator/go_home");
+    save_home_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_map_odom_anchor/save_current_pose_as_home");
+    unlock_wheels_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_drive_bridge/unlock_wheels");
+    lock_wheels_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_drive_bridge/lock_wheels");
     teleop_forward_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_manual_teleop/forward");
     teleop_back_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_manual_teleop/back");
     teleop_left_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_manual_teleop/left");
     teleop_right_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_manual_teleop/right");
     teleop_stop_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_manual_teleop/stop");
-    state_sub_ = node_->create_subscription<std_msgs::msg::String>(
-      "/sn15_safety_gate/state",
-      10,
-      [this](std_msgs::msg::String::ConstSharedPtr msg) {
-        QMetaObject::invokeMethod(
-          this,
-          [this, text = msg->data]() { setStatus(compactSafetyState(text)); },
-          Qt::QueuedConnection);
-      });
-    setStatus("Safety gate: waiting for state");
+    setStatus("Home navigator: ready");
     setTeleopStatus("RViz teleop relay: waiting");
   }
 
@@ -131,33 +128,113 @@ private:
     return button;
   }
 
-  void sendEstop()
+  void sendGoHome()
   {
     stopTeleopHold();
-    if (!node_ || !estop_pub_) {
-      setStatus("E-stop failed: panel is not initialized");
+    if (!node_ || !go_home_client_) {
+      setStatus("Go Home failed: panel is not initialized");
+      return;
+    }
+    if (!go_home_client_->service_is_ready()) {
+      setStatus("Go Home unavailable: /sn15_home_navigator/go_home is not ready");
       return;
     }
 
-    std_msgs::msg::Bool msg;
-    msg.data = true;
-    estop_pub_->publish(msg);
-    callTrigger(estop_client_);
-    setStatus("E-stop requested");
+    auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+    go_home_client_->async_send_request(
+      request,
+      [this](rclcpp::Client<std_srvs::srv::Trigger>::SharedFuture future) {
+        std::string text;
+        try {
+          auto response = future.get();
+          text = response->success ? "Go Home accepted: " : "Go Home rejected: ";
+          text += response->message;
+        } catch (const std::exception & exc) {
+          text = std::string("Go Home failed: ") + exc.what();
+        }
+        QMetaObject::invokeMethod(
+          this,
+          [this, text]() { setStatus(text); },
+          Qt::QueuedConnection);
+      });
+    setStatus("Go Home requested");
   }
 
-  void sendReset()
+  void sendSaveHome()
   {
-    if (!node_ || !reset_pub_) {
-      setStatus("Reset failed: panel is not initialized");
+    if (!node_ || !save_home_client_) {
+      setStatus("Save Home failed: panel is not initialized");
+      return;
+    }
+    if (!save_home_client_->service_is_ready()) {
+      setStatus("Save Home unavailable: /sn15_map_odom_anchor/save_current_pose_as_home is not ready");
       return;
     }
 
-    std_msgs::msg::Bool msg;
-    msg.data = true;
-    reset_pub_->publish(msg);
-    callTrigger(reset_client_);
-    setStatus("Safety gate reset requested");
+    auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+    save_home_client_->async_send_request(
+      request,
+      [this](rclcpp::Client<std_srvs::srv::Trigger>::SharedFuture future) {
+        std::string text;
+        try {
+          auto response = future.get();
+          text = response->success ? "Save Home accepted: " : "Save Home rejected: ";
+          text += response->message;
+        } catch (const std::exception & exc) {
+          text = std::string("Save Home failed: ") + exc.what();
+        }
+        QMetaObject::invokeMethod(
+          this,
+          [this, text]() { setStatus(text); },
+          Qt::QueuedConnection);
+      });
+    setStatus("Save Home requested");
+  }
+
+  void sendUnlockWheels()
+  {
+    stopTeleopHold();
+    sendDriveService(unlock_wheels_client_, "Unlock Wheels", "/sn15_drive_bridge/unlock_wheels");
+  }
+
+  void sendLockWheels()
+  {
+    stopTeleopHold();
+    sendDriveService(lock_wheels_client_, "Lock Wheels", "/sn15_drive_bridge/lock_wheels");
+  }
+
+  void sendDriveService(
+    const rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr & client,
+    const std::string & label,
+    const std::string & service_name)
+  {
+    if (!node_ || !client) {
+      setStatus(label + " failed: panel is not initialized");
+      return;
+    }
+    if (!client->service_is_ready()) {
+      setStatus(label + " unavailable: " + service_name + " is not ready");
+      return;
+    }
+
+    auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+    client->async_send_request(
+      request,
+      [this, label](rclcpp::Client<std_srvs::srv::Trigger>::SharedFuture future) {
+        std::string text;
+        try {
+          auto response = future.get();
+          text = response->success ? label + " accepted: " : label + " rejected: ";
+          text += response->message;
+        } catch (const std::exception & exc) {
+          text = label + " failed: " + exc.what();
+        }
+        QMetaObject::invokeMethod(
+          this,
+          [this, text]() { setStatus(text); },
+          Qt::QueuedConnection);
+      });
+    setStatus(label + " requested");
   }
 
   void startTeleopHold(const std::string & command, QPushButton * button)
@@ -249,15 +326,6 @@ private:
     return nullptr;
   }
 
-  void callTrigger(const rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr & client)
-  {
-    if (!client || !client->service_is_ready()) {
-      return;
-    }
-    auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
-    client->async_send_request(request);
-  }
-
   void setStatus(const std::string & text)
   {
     if (text == status_text_) {
@@ -265,17 +333,6 @@ private:
     }
     status_text_ = text;
     status_label_->setText(QString::fromStdString(text));
-  }
-
-  std::string compactSafetyState(const std::string & text) const
-  {
-    if (text.find("\"estopped\": true") != std::string::npos || text.find("\"estopped\":true") != std::string::npos) {
-      return "E-stop: latched";
-    }
-    if (text.find("\"estopped\": false") != std::string::npos || text.find("\"estopped\":false") != std::string::npos) {
-      return "E-stop: ready";
-    }
-    return "E-stop: state received";
   }
 
   void setTeleopStatus(const std::string & text)
@@ -286,8 +343,10 @@ private:
   QLabel * status_label_ {nullptr};
   QLabel * note_label_ {nullptr};
   QLabel * teleop_status_label_ {nullptr};
-  QPushButton * estop_button_ {nullptr};
-  QPushButton * reset_button_ {nullptr};
+  QPushButton * go_home_button_ {nullptr};
+  QPushButton * save_home_button_ {nullptr};
+  QPushButton * unlock_wheels_button_ {nullptr};
+  QPushButton * lock_wheels_button_ {nullptr};
   QPushButton * forward_button_ {nullptr};
   QPushButton * back_button_ {nullptr};
   QPushButton * left_button_ {nullptr};
@@ -296,11 +355,10 @@ private:
   QTimer * teleop_keepalive_timer_ {nullptr};
   QPushButton * held_teleop_button_ {nullptr};
   rclcpp::Node::SharedPtr node_;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr estop_pub_;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset_pub_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr state_sub_;
-  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr estop_client_;
-  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr reset_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr go_home_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr save_home_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr unlock_wheels_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr lock_wheels_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr teleop_forward_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr teleop_back_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr teleop_left_client_;

@@ -10,7 +10,7 @@ class NavigationSupervisorConfig:
     perception_timeout_s: float = 0.75
     costmap_timeout_s: float = 1.5
     require_costmap: bool = True
-    estop_on_unready_after_ready: bool = True
+    estop_on_unready_after_ready: bool = False
 
     def validate(self) -> None:
         if self.vslam_health_timeout_s <= 0.0:

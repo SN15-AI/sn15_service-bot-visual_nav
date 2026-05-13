@@ -1,0 +1,20 @@
+{
+  "format": "sn15_static_map_home_pose_v1",
+  "frame_id": "map",
+  "label": "current",
+  "map_yaml": "vijayawada_office_keepout_mask.yaml",
+  "odom_base_at_update": {
+    "x_m": 5.7152018547058105,
+    "y_m": 30.24837303161621,
+    "yaw_rad": -1.5431528287696008
+  },
+  "pose": {
+    "x_m": 1.922494890981394,
+    "y_m": 2.512225235954973,
+    "yaw_deg": -160.32679658092778,
+    "yaw_rad": -2.798230479512377
+  },
+  "source": "sn15_map_odom_anchor_current_pose",
+  "updated_at": "2026-05-13T13:33:24+05:30",
+  "wall_time_s": 1778659404.813969
+}

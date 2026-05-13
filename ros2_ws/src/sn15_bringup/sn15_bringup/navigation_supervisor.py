@@ -12,7 +12,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import LaserScan
 from sensor_msgs.msg import PointCloud2
-from std_msgs.msg import Bool, String
+from std_msgs.msg import String
 
 from sn15_bringup.navigation_supervisor_core import (
     NavigationSupervisorConfig,
@@ -35,7 +35,6 @@ class NavigationSupervisorNode(Node):
         self._last_publish_s = 0.0
         state_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._state_pub = self.create_publisher(String, "~/state", state_qos)
-        self._estop_pub = self.create_publisher(Bool, "/sn15_safety_gate/estop_cmd", 10)
         self._health_sub = self.create_subscription(String, "/sn15_vslam_gate/health", self._on_vslam_health, state_qos)
         sensor_qos = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE)
         perception_topic = str(self.get_parameter("perception_topic").value)
@@ -101,8 +100,7 @@ class NavigationSupervisorNode(Node):
     def _on_timer(self) -> None:
         decision = self._publish_state(force=False)
         if decision.should_estop:
-            self._estop_pub.publish(Bool(data=True))
-            self.get_logger().error(f"navigation supervisor latched e-stop: {decision.reason}")
+            self.get_logger().warn(f"navigation supervisor not ready: {decision.reason}")
 
     def _publish_state(self, force: bool):
         now_s = monotonic()

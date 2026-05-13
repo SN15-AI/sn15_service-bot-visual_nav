@@ -41,6 +41,7 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("linear_deadband_mps", 0.015)
         self.declare_parameter("angular_deadband_radps", 0.06)
         self.declare_parameter("enforce_vslam_health", True)
+        self.declare_parameter("vslam_health_timeout_s", 1.5)
         self.declare_parameter("directional_depth_safety_enabled", True)
         self.declare_parameter("directional_depth_forward_stop_distance_m", 0.46)
         self.declare_parameter("directional_depth_forward_half_angle_rad", 0.42)
@@ -84,12 +85,14 @@ class SafetyCmdVelGate(Node):
             release_consecutive_scans=int(self.get_parameter("directional_depth_release_consecutive_scans").value),
         )
         self.depth_latch_config.validate()
-        self._estopped = True
-        self._estop_reason = "startup latch"
+        self._estopped = False
+        self._estop_reason = ""
         self._last_input_s: float | None = None
         self._last_state_publish_s = 0.0
         self._last_state_payload: dict[str, object] = {}
-        self._vslam_ever_ready = False
+        self._last_vslam_health_s: float | None = None
+        self._vslam_ready = False
+        self._vslam_reason = "VSLAM gate has not published health"
         self._depth_state: DirectionalDepthSafetyState | None = None
         self._depth_latch = DirectionalDepthSafetyLatchState()
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
@@ -112,6 +115,11 @@ class SafetyCmdVelGate(Node):
         if self._estopped:
             self._publish_zero()
             self._publish_state("blocked", detail=self._estop_reason)
+            return
+        readiness_ok, readiness_reason = self._motion_readiness()
+        if not readiness_ok:
+            self._publish_zero()
+            self._publish_state("readiness_blocked", detail=readiness_reason)
             return
         limited = self._clamp_twist(msg)
         limited.linear.x, limited.angular.z, depth_blocked = apply_directional_depth_safety(
@@ -172,6 +180,11 @@ class SafetyCmdVelGate(Node):
             self._publish_zero()
             self._publish_state("estopped", detail=self._estop_reason, force=False)
             return
+        readiness_ok, readiness_reason = self._motion_readiness()
+        if not readiness_ok:
+            self._publish_zero()
+            self._publish_state("readiness_blocked", detail=readiness_reason, force=False)
+            return
         if self._last_input_s is None:
             self._publish_zero()
             self._publish_state("watchdog_zero", detail="no cmd_vel received", force=False)
@@ -197,16 +210,13 @@ class SafetyCmdVelGate(Node):
         try:
             payload = json.loads(msg.data)
         except json.JSONDecodeError:
-            if self._vslam_ever_ready:
-                self._latch_estop("VSLAM health JSON invalid")
+            self._vslam_ready = False
+            self._vslam_reason = "VSLAM health JSON invalid"
+            self._last_vslam_health_s = monotonic()
             return
-        ready = bool(payload.get("ready", False))
-        reason = str(payload.get("reason", "VSLAM gate not ready"))
-        if ready:
-            self._vslam_ever_ready = True
-            return
-        if self._vslam_ever_ready:
-            self._latch_estop(f"VSLAM gate not ready: {reason}")
+        self._vslam_ready = bool(payload.get("ready", False))
+        self._vslam_reason = str(payload.get("reason", "VSLAM gate not ready"))
+        self._last_vslam_health_s = monotonic()
 
     def _on_estop(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
         del request
@@ -234,6 +244,19 @@ class SafetyCmdVelGate(Node):
         self._last_input_s = None
         self._publish_zero()
         self._publish_state("reset")
+
+    def _motion_readiness(self) -> tuple[bool, str]:
+        if not bool(self.get_parameter("enforce_vslam_health").value):
+            return True, "ready"
+        if self._last_vslam_health_s is None:
+            return False, "VSLAM gate has not published health"
+        age_s = monotonic() - self._last_vslam_health_s
+        timeout_s = float(self.get_parameter("vslam_health_timeout_s").value)
+        if age_s > timeout_s:
+            return False, f"VSLAM gate health is stale: {age_s:.3f}s"
+        if not self._vslam_ready:
+            return False, f"VSLAM gate not ready: {self._vslam_reason}"
+        return True, "ready"
 
     def _publish_zero(self) -> None:
         self._cmd_pub.publish(Twist())

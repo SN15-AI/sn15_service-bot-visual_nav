@@ -85,8 +85,13 @@ def generate_launch_description() -> LaunchDescription:
     static_map_yaml = LaunchConfiguration("static_map_yaml")
     enable_map_odom_anchor = LaunchConfiguration("enable_map_odom_anchor")
     map_odom_anchor_path = LaunchConfiguration("map_odom_anchor_path")
+    assume_start_at_saved_home = LaunchConfiguration("assume_start_at_saved_home")
     enable_robot_footprint_marker = LaunchConfiguration("enable_robot_footprint_marker")
     enable_rviz_teleop = LaunchConfiguration("enable_rviz_teleop")
+    enable_home_navigator = LaunchConfiguration("enable_home_navigator")
+    saved_home_path = LaunchConfiguration("saved_home_path")
+    current_pose_path = LaunchConfiguration("current_pose_path")
+    traversed_path_path = LaunchConfiguration("traversed_path_path")
     manual_teleop_cmd_vel_topic = LaunchConfiguration("manual_teleop_cmd_vel_topic")
     manual_teleop_linear_speed_mps = LaunchConfiguration("manual_teleop_linear_speed_mps")
     manual_teleop_angular_speed_radps = LaunchConfiguration("manual_teleop_angular_speed_radps")
@@ -103,6 +108,9 @@ def generate_launch_description() -> LaunchDescription:
     depth_obstacle_depth_topic = LaunchConfiguration("depth_obstacle_depth_topic")
     depth_obstacle_camera_info_topic = LaunchConfiguration("depth_obstacle_camera_info_topic")
     enable_collision_monitor = LaunchConfiguration("enable_collision_monitor")
+    collision_monitor_activation_delay_s = LaunchConfiguration("collision_monitor_activation_delay_s")
+    nav2_activation_delay_s = LaunchConfiguration("nav2_activation_delay_s")
+    nvblox_activation_delay_s = LaunchConfiguration("nvblox_activation_delay_s")
     safety_max_reverse_linear_mps = LaunchConfiguration("safety_max_reverse_linear_mps")
 
     depthai_driver = IncludeLaunchDescription(
@@ -192,7 +200,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "odom_frame": "odom",
                 "base_frame": "base_link",
-                "max_odom_age_s": 0.50,
+                "max_odom_age_s": 1.20,
                 "require_success_status": True,
                 "required_consecutive_valid": 5,
                 "max_valid_linear_speed_mps": 0.75,
@@ -429,11 +437,22 @@ def generate_launch_description() -> LaunchDescription:
                 "base_frame": "base_link",
                 "initialpose_topic": "/initialpose",
                 "odometry_topic": "/sn15_vslam_gate/odometry",
+                "vslam_health_topic": "/sn15_vslam_gate/health",
                 "static_map_topic": "/sn15/static_map",
+                "traversed_path_topic": "/sn15/traversed_path",
                 "persist_path": map_odom_anchor_path,
+                "home_pose_path": saved_home_path,
+                "current_pose_path": current_pose_path,
+                "traversed_path_path": traversed_path_path,
+                "persist_current_pose_period_s": 1.0,
+                "traversed_path_min_translation_m": 0.02,
+                "traversed_path_min_yaw_rad": 0.03,
+                "traversed_path_max_poses": 2000,
+                "max_map_pose_jump_without_initialpose_m": 0.35,
                 "load_persisted_transform": False,
-                "initialize_from_persisted_map_base": True,
-                "publish_identity_until_initialized": True,
+                "initialize_from_persisted_map_base": assume_start_at_saved_home,
+                "saved_home_defines_odom_origin": True,
+                "publish_identity_until_initialized": False,
                 "reject_initialpose_in_nonfree_map_cell": True,
                 "occupied_cell_threshold": 65,
             }
@@ -472,6 +491,40 @@ def generate_launch_description() -> LaunchDescription:
                 "angular_speed_radps": manual_teleop_angular_speed_radps,
                 "command_timeout_s": manual_teleop_command_timeout_s,
                 "publish_period_s": 0.05,
+            }
+        ],
+    )
+
+    home_navigator = Node(
+        package="sn15_bringup",
+        executable="sn15_home_navigator",
+        name="sn15_home_navigator",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    enable_home_navigator,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "home_path": saved_home_path,
+                "action_server": "navigate_to_pose",
+                "cancel_service": "/navigate_to_pose/_action/cancel_goal",
+                "stop_services": [
+                    "/sn15_manual_teleop/stop",
+                    "/sn15_exploration_mission/stop",
+                    "/sn15_round_trip_mission/cancel",
+                ],
+                "pre_navigation_services": [
+                    "/sn15_drive_bridge/lock_wheels",
+                ],
+                "pre_navigation_settle_s": 0.40,
             }
         ],
     )
@@ -640,7 +693,7 @@ def generate_launch_description() -> LaunchDescription:
                 "max_linear_mps": 0.22,
                 "max_angular_radps": 0.25,
                 "linear_deadband_mps": 0.015,
-                "angular_deadband_radps": 0.06,
+                "angular_deadband_radps": 0.02,
                 "watchdog_timeout_s": 0.30,
                 "command_timeout_s": 0.25,
                 "command_period_s": 0.10,
@@ -674,8 +727,9 @@ def generate_launch_description() -> LaunchDescription:
                 "max_reverse_linear_mps": safety_max_reverse_linear_mps,
                 "max_angular_radps": 0.25,
                 "linear_deadband_mps": 0.015,
-                "angular_deadband_radps": 0.06,
+                "angular_deadband_radps": 0.02,
                 "enforce_vslam_health": safety_enforce_vslam_health,
+                "vslam_health_timeout_s": 1.5,
                 "directional_depth_safety_enabled": False,
                 "directional_depth_forward_stop_distance_m": 0.46,
                 "directional_depth_forward_half_angle_rad": 0.42,
@@ -820,7 +874,7 @@ def generate_launch_description() -> LaunchDescription:
                 "perception_type": navigation_perception_type,
                 "costmap_timeout_s": 1.5,
                 "require_costmap": True,
-                "estop_on_unready_after_ready": True,
+                "estop_on_unready_after_ready": False,
                 "period_s": 0.2,
                 "state_publish_period_s": 0.5,
             }
@@ -934,7 +988,7 @@ def generate_launch_description() -> LaunchDescription:
                 "safety_filter_grace_s": 5.0,
                 "safety_startup_grace_s": 3.0,
                 "executable_linear_deadband_mps": 0.015,
-                "executable_angular_deadband_radps": 0.06,
+                "executable_angular_deadband_radps": 0.02,
                 "max_turn_duration_s": 22.0,
                 "min_turn_progress_duration_s": 2.5,
                 "min_turn_progress_yaw_rad": 0.08,
@@ -1033,12 +1087,16 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("depth_obstacle_depth_topic", default_value="/oak/stereo/image_raw"),
             DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info"),
             DeclareLaunchArgument("enable_collision_monitor", default_value="True"),
+            DeclareLaunchArgument("collision_monitor_activation_delay_s", default_value="6.0"),
+            DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
+            DeclareLaunchArgument("nvblox_activation_delay_s", default_value="8.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
             DeclareLaunchArgument("navigation_perception_topic", default_value="/oak/rgbd/scan"),
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
             DeclareLaunchArgument("enable_navigation_supervisor", default_value="True"),
             DeclareLaunchArgument("enable_static_map_server", default_value="True"),
             DeclareLaunchArgument("enable_map_odom_anchor", default_value="True"),
+            DeclareLaunchArgument("assume_start_at_saved_home", default_value="True"),
             DeclareLaunchArgument("enable_robot_footprint_marker", default_value="True"),
             DeclareLaunchArgument(
                 "map_odom_anchor_path",
@@ -1061,6 +1119,37 @@ def generate_launch_description() -> LaunchDescription:
                 ),
             ),
             DeclareLaunchArgument("enable_rviz_teleop", default_value="True"),
+            DeclareLaunchArgument("enable_home_navigator", default_value="True"),
+            DeclareLaunchArgument(
+                "saved_home_path",
+                default_value=PathJoinSubstitution(
+                    [
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        "maps",
+                        "vijayawada_office_keepout_mask.home.json",
+                    ]
+                ),
+            ),
+            DeclareLaunchArgument(
+                "current_pose_path",
+                default_value=PathJoinSubstitution(
+                    [
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        "maps",
+                        "vijayawada_office_keepout_mask.current_pose.json",
+                    ]
+                ),
+            ),
+            DeclareLaunchArgument(
+                "traversed_path_path",
+                default_value=PathJoinSubstitution(
+                    [
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        "maps",
+                        "vijayawada_office_keepout_mask.traversed_path.jsonl",
+                    ]
+                ),
+            ),
             DeclareLaunchArgument("manual_teleop_cmd_vel_topic", default_value="/sn15/manual_cmd_vel"),
             DeclareLaunchArgument("manual_teleop_linear_speed_mps", default_value="0.08"),
             DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
@@ -1106,25 +1195,49 @@ def generate_launch_description() -> LaunchDescription:
                                     coverage_velocity_smoother,
                                     coverage_velocity_smoother_lifecycle,
                                     collision_monitor,
-                                    collision_monitor_lifecycle,
                                     static_map_server,
                                     static_map_lifecycle,
                                     map_odom_anchor,
                                     robot_footprint_marker,
-                                    nvblox_perception,
-                                    nav2,
-                                    manual_teleop_relay,
-                                    navigation_supervisor,
                                     learned_freespace_scan,
-                                    round_trip_mission,
-                                    exploration_mission,
-                                    run_recorder,
-                                    mapping_sweep,
                                     TimerAction(
-                                        period=coverage_sweep_startup_delay_s,
+                                        period=nav2_activation_delay_s,
                                         actions=[
-                                            LogInfo(msg="SN15 collision monitor startup window complete; starting optional coverage sweep if enabled"),
-                                            coverage_sweep,
+                                            LogInfo(msg="SN15 static map and perception startup window complete; starting Nav2 lifecycle stack"),
+                                            nav2,
+                                            manual_teleop_relay,
+                                            home_navigator,
+                                            navigation_supervisor,
+                                            round_trip_mission,
+                                            exploration_mission,
+                                            run_recorder,
+                                            mapping_sweep,
+                                            TimerAction(
+                                                period=collision_monitor_activation_delay_s,
+                                                actions=[
+                                                    LogInfo(
+                                                        msg=(
+                                                            "SN15 Nav2 startup window complete; activating collision monitor "
+                                                            "after costmap footprint and depth scan are available"
+                                                        )
+                                                    ),
+                                                    collision_monitor_lifecycle,
+                                                ],
+                                            ),
+                                            TimerAction(
+                                                period=nvblox_activation_delay_s,
+                                                actions=[
+                                                    LogInfo(msg="SN15 Nav2 lifecycle startup window complete; starting nvblox perception"),
+                                                    nvblox_perception,
+                                                ],
+                                            ),
+                                            TimerAction(
+                                                period=coverage_sweep_startup_delay_s,
+                                                actions=[
+                                                    LogInfo(msg="SN15 Nav2 startup window complete; starting optional coverage sweep if enabled"),
+                                                    coverage_sweep,
+                                                ],
+                                            ),
                                         ],
                                     ),
                                     rviz,

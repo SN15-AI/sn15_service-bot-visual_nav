@@ -88,6 +88,7 @@ class CommandResult:
     backend: str
     armed: bool
     estopped: bool
+    wheels_unlocked: bool = False
     faulted: bool = False
 
 
@@ -208,12 +209,17 @@ class DriveBridgeRuntime:
         self._estop_reason = ""
         self._faulted = False
         self._fault_reason = ""
+        self._wheels_unlocked = False
         self._last_command_s: float | None = None
         self._zero_command_sent = False
 
     @property
     def backend_name(self) -> str:
         return "four_inch_canalyst" if self.config.real_drive else "null"
+
+    @property
+    def wheels_unlocked(self) -> bool:
+        return self._wheels_unlocked
 
     def start(self) -> None:
         if not self.config.real_drive:
@@ -230,11 +236,14 @@ class DriveBridgeRuntime:
             if self.transport is not None:
                 self.transport.set_usb_timeout_ms(self.config.can_usb_timeout_ms)
         self._armed = True
+        self._wheels_unlocked = False
 
     def submit_twist(self, linear_mps: float, angular_radps: float, source: str = "ros_cmd_vel") -> CommandResult:
         del source
         if self._faulted:
             return self._result(False, f"drive bridge faulted: {self._fault_reason}", 0.0, 0.0)
+        if self._wheels_unlocked:
+            return self._result(False, "wheels are unlocked for manual movement", 0.0, 0.0)
         if self._estopped:
             self.stop()
             return self._result(False, f"drive is estopped: {self._estop_reason}", 0.0, 0.0)
@@ -263,6 +272,8 @@ class DriveBridgeRuntime:
     def watchdog_tick(self) -> CommandResult:
         if self._faulted:
             return self._result(False, f"drive bridge faulted: {self._fault_reason}", 0.0, 0.0)
+        if self._wheels_unlocked:
+            return self._result(True, "wheels unlocked", 0.0, 0.0)
         if self._last_command_s is None:
             if self._zero_command_sent:
                 return self._result(True, "watchdog zero hold", 0.0, 0.0)
@@ -278,6 +289,35 @@ class DriveBridgeRuntime:
         self._armed = False
         self.stop()
         return self._result(False, f"estop triggered: {reason}", 0.0, 0.0)
+
+    def unlock_wheels(self) -> CommandResult:
+        if self._faulted:
+            return self._result(False, f"drive bridge faulted: {self._fault_reason}", 0.0, 0.0)
+        try:
+            self.force_zero_and_disable()
+        except Exception as exc:
+            return self._fault(f"unlock wheels failed: {exc}")
+        self._armed = False
+        self._wheels_unlocked = True
+        return self._result(True, "wheels unlocked for manual movement", 0.0, 0.0)
+
+    def lock_wheels(self) -> CommandResult:
+        if self._faulted:
+            return self._result(False, f"drive bridge faulted: {self._fault_reason}", 0.0, 0.0)
+        if self._estopped:
+            return self._result(False, f"drive is estopped: {self._estop_reason}", 0.0, 0.0)
+        try:
+            if self.config.real_drive:
+                self._ensure_transport_open()
+                self._send_enable_sequence()
+                self._send_velocity(0.0, 0.0)
+            self._armed = True
+            self._wheels_unlocked = False
+            self._last_command_s = monotonic()
+            self._zero_command_sent = True
+        except Exception as exc:
+            return self._fault(f"lock wheels failed: {exc}")
+        return self._result(True, "wheels locked and drive bridge re-armed", 0.0, 0.0)
 
     def stop(self) -> None:
         if self.config.real_drive and self._zero_command_sent and self._last_command_s is None:
@@ -415,6 +455,7 @@ class DriveBridgeRuntime:
             backend=self.backend_name,
             armed=self._armed,
             estopped=self._estopped,
+            wheels_unlocked=self._wheels_unlocked,
             faulted=self._faulted,
         )
 
