@@ -1089,7 +1089,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_collision_monitor", default_value="True"),
             DeclareLaunchArgument("collision_monitor_activation_delay_s", default_value="6.0"),
             DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
-            DeclareLaunchArgument("nvblox_activation_delay_s", default_value="8.0"),
+            DeclareLaunchArgument("nvblox_activation_delay_s", default_value="1.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
             DeclareLaunchArgument("navigation_perception_topic", default_value="/oak/rgbd/scan"),
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
@@ -1201,41 +1201,41 @@ def generate_launch_description() -> LaunchDescription:
                                     robot_footprint_marker,
                                     learned_freespace_scan,
                                     TimerAction(
-                                        period=nav2_activation_delay_s,
+                                        period=nvblox_activation_delay_s,
                                         actions=[
-                                            LogInfo(msg="SN15 static map and perception startup window complete; starting Nav2 lifecycle stack"),
-                                            nav2,
-                                            manual_teleop_relay,
-                                            home_navigator,
-                                            navigation_supervisor,
-                                            round_trip_mission,
-                                            exploration_mission,
-                                            run_recorder,
-                                            mapping_sweep,
+                                            LogInfo(msg="SN15 static map and depth startup window complete; starting nvblox perception before Nav2"),
+                                            nvblox_perception,
                                             TimerAction(
-                                                period=collision_monitor_activation_delay_s,
+                                                period=nav2_activation_delay_s,
                                                 actions=[
-                                                    LogInfo(
-                                                        msg=(
-                                                            "SN15 Nav2 startup window complete; activating collision monitor "
-                                                            "after costmap footprint and depth scan are available"
-                                                        )
+                                                    LogInfo(msg="SN15 nvblox startup window complete; starting Nav2 lifecycle stack"),
+                                                    nav2,
+                                                    manual_teleop_relay,
+                                                    home_navigator,
+                                                    navigation_supervisor,
+                                                    round_trip_mission,
+                                                    exploration_mission,
+                                                    run_recorder,
+                                                    mapping_sweep,
+                                                    TimerAction(
+                                                        period=collision_monitor_activation_delay_s,
+                                                        actions=[
+                                                            LogInfo(
+                                                                msg=(
+                                                                    "SN15 Nav2 startup window complete; activating collision monitor "
+                                                                    "after costmap footprint and depth scan are available"
+                                                                )
+                                                            ),
+                                                            collision_monitor_lifecycle,
+                                                        ],
                                                     ),
-                                                    collision_monitor_lifecycle,
-                                                ],
-                                            ),
-                                            TimerAction(
-                                                period=nvblox_activation_delay_s,
-                                                actions=[
-                                                    LogInfo(msg="SN15 Nav2 lifecycle startup window complete; starting nvblox perception"),
-                                                    nvblox_perception,
-                                                ],
-                                            ),
-                                            TimerAction(
-                                                period=coverage_sweep_startup_delay_s,
-                                                actions=[
-                                                    LogInfo(msg="SN15 Nav2 startup window complete; starting optional coverage sweep if enabled"),
-                                                    coverage_sweep,
+                                                    TimerAction(
+                                                        period=coverage_sweep_startup_delay_s,
+                                                        actions=[
+                                                            LogInfo(msg="SN15 Nav2 startup window complete; starting optional coverage sweep if enabled"),
+                                                            coverage_sweep,
+                                                        ],
+                                                    ),
                                                 ],
                                             ),
                                         ],
