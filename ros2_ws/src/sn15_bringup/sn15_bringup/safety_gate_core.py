@@ -48,7 +48,7 @@ def apply_motion_deadband(linear_x: float, angular_z: float, *, config: SafetyGa
     config.validate()
     if abs(linear_x) < config.linear_deadband_mps:
         linear_x = 0.0
-    if abs(angular_z) < config.angular_deadband_radps:
+    if linear_x == 0.0 and abs(angular_z) < config.angular_deadband_radps:
         angular_z = 0.0
     return linear_x, angular_z
 

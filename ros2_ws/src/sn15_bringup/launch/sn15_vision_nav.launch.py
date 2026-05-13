@@ -65,7 +65,7 @@ def generate_launch_description() -> LaunchDescription:
     drive_startup_delay_s = LaunchConfiguration("drive_startup_delay_s")
     oak_startup_delay_s = LaunchConfiguration("oak_startup_delay_s")
     vslam_startup_delay_s = LaunchConfiguration("vslam_startup_delay_s")
-    vslam_enable_imu_fusion = LaunchConfiguration("vslam_enable_imu_fusion")
+    vslam_tracking_mode = LaunchConfiguration("vslam_tracking_mode")
     vslam_enable_image_denoising = LaunchConfiguration("vslam_enable_image_denoising")
     enable_mapping_sweep = LaunchConfiguration("enable_mapping_sweep")
     mapping_sweep_confirm = LaunchConfiguration("mapping_sweep_confirm")
@@ -107,8 +107,6 @@ def generate_launch_description() -> LaunchDescription:
     ess_input_layer_height = LaunchConfiguration("ess_input_layer_height")
     depth_obstacle_depth_topic = LaunchConfiguration("depth_obstacle_depth_topic")
     depth_obstacle_camera_info_topic = LaunchConfiguration("depth_obstacle_camera_info_topic")
-    enable_collision_monitor = LaunchConfiguration("enable_collision_monitor")
-    collision_monitor_activation_delay_s = LaunchConfiguration("collision_monitor_activation_delay_s")
     nav2_activation_delay_s = LaunchConfiguration("nav2_activation_delay_s")
     nvblox_activation_delay_s = LaunchConfiguration("nvblox_activation_delay_s")
     safety_max_reverse_linear_mps = LaunchConfiguration("safety_max_reverse_linear_mps")
@@ -142,11 +140,11 @@ def generate_launch_description() -> LaunchDescription:
         }.items(),
     )
 
-    visual_slam = ComposableNodeContainer(
-        name="visual_slam_launch_container",
+    visual_slam_left_converter = ComposableNodeContainer(
+        name="visual_slam_left_converter_container",
         namespace="",
         package="rclcpp_components",
-        executable="component_container",
+        executable="component_container_mt",
         output="screen",
         composable_node_descriptions=[
             ComposableNode(
@@ -159,6 +157,16 @@ def generate_launch_description() -> LaunchDescription:
                     ("image", "/sn15_vslam/left/image_mono"),
                 ],
             ),
+        ],
+    )
+
+    visual_slam_right_converter = ComposableNodeContainer(
+        name="visual_slam_right_converter_container",
+        namespace="",
+        package="rclcpp_components",
+        executable="component_container_mt",
+        output="screen",
+        composable_node_descriptions=[
             ComposableNode(
                 package="isaac_ros_image_proc",
                 plugin="nvidia::isaac_ros::image_proc::ImageFormatConverterNode",
@@ -169,6 +177,16 @@ def generate_launch_description() -> LaunchDescription:
                     ("image", "/sn15_vslam/right/image_mono"),
                 ],
             ),
+        ],
+    )
+
+    visual_slam = ComposableNodeContainer(
+        name="visual_slam_launch_container",
+        namespace="",
+        package="rclcpp_components",
+        executable="component_container_mt",
+        output="screen",
+        composable_node_descriptions=[
             ComposableNode(
                 name="visual_slam_node",
                 package="isaac_ros_visual_slam",
@@ -176,7 +194,7 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[
                     isaac_vslam_params,
                     {
-                        "enable_imu_fusion": vslam_enable_imu_fusion,
+                        "tracking_mode": vslam_tracking_mode,
                         "enable_image_denoising": vslam_enable_image_denoising,
                     },
                 ],
@@ -516,6 +534,23 @@ def generate_launch_description() -> LaunchDescription:
                 "home_path": saved_home_path,
                 "action_server": "navigate_to_pose",
                 "cancel_service": "/navigate_to_pose/_action/cancel_goal",
+                "current_pose_topic": "/sn15_map_odom_anchor/state",
+                "cmd_vel_topic": "/cmd_vel_nav",
+                "current_pose_timeout_s": 1.5,
+                "local_yaw_align_enabled": True,
+                "local_yaw_align_xy_tolerance_m": 0.08,
+                "local_yaw_align_yaw_tolerance_rad": 0.04,
+                "local_yaw_align_max_duration_s": 12.0,
+                "local_yaw_align_max_angular_radps": 0.12,
+                "local_yaw_align_min_angular_radps": 0.04,
+                "local_yaw_align_no_progress_timeout_s": 3.0,
+                "local_yaw_align_min_progress_rad": 0.03,
+                "local_yaw_align_max_map_drift_m": 0.75,
+                "local_pose_align_xy_goal_tolerance_m": 0.08,
+                "local_pose_align_heading_gate_rad": 0.35,
+                "local_pose_align_rotate_only_heading_rad": 1.20,
+                "local_pose_align_max_linear_mps": 0.08,
+                "local_pose_align_min_linear_mps": 0.025,
                 "stop_services": [
                     "/sn15_manual_teleop/stop",
                     "/sn15_exploration_mission/stop",
@@ -523,6 +558,7 @@ def generate_launch_description() -> LaunchDescription:
                 ],
                 "pre_navigation_services": [
                     "/sn15_drive_bridge/lock_wheels",
+                    "/sn15_safety_gate/reset",
                 ],
                 "pre_navigation_settle_s": 0.40,
             }
@@ -613,30 +649,6 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
-    collision_monitor = Node(
-        package="nav2_collision_monitor",
-        executable="collision_monitor",
-        name="collision_monitor",
-        output="screen",
-        condition=IfCondition(PythonExpression(["'", enable_collision_monitor, "'.lower() in ['true', '1', 'yes']"])),
-        parameters=[nav2_params],
-    )
-
-    collision_monitor_lifecycle = Node(
-        package="nav2_lifecycle_manager",
-        executable="lifecycle_manager",
-        name="lifecycle_manager_collision_monitor",
-        output="screen",
-        condition=IfCondition(PythonExpression(["'", enable_collision_monitor, "'.lower() in ['true', '1', 'yes']"])),
-        parameters=[
-            {
-                "use_sim_time": False,
-                "autostart": True,
-                "node_names": ["collision_monitor"],
-            }
-        ],
-    )
-
     coverage_velocity_smoother = Node(
         package="nav2_velocity_smoother",
         executable="velocity_smoother",
@@ -661,7 +673,7 @@ def generate_launch_description() -> LaunchDescription:
         ],
         remappings=[
             ("cmd_vel", "/sn15/coverage_cmd_vel"),
-            ("cmd_vel_smoothed", "/cmd_vel"),
+            ("cmd_vel_smoothed", "/cmd_vel_smoothed"),
         ],
     )
 
@@ -693,8 +705,8 @@ def generate_launch_description() -> LaunchDescription:
                 "max_linear_mps": 0.22,
                 "max_angular_radps": 0.25,
                 "linear_deadband_mps": 0.015,
-                "angular_deadband_radps": 0.06,
-                "watchdog_timeout_s": 0.30,
+                "angular_deadband_radps": 0.02,
+                "watchdog_timeout_s": 0.75,
                 "command_timeout_s": 0.25,
                 "command_period_s": 0.10,
                 "exit_on_fault": True,
@@ -727,7 +739,8 @@ def generate_launch_description() -> LaunchDescription:
                 "max_reverse_linear_mps": safety_max_reverse_linear_mps,
                 "max_angular_radps": 0.25,
                 "linear_deadband_mps": 0.015,
-                "angular_deadband_radps": 0.06,
+                "angular_deadband_radps": 0.02,
+                "watchdog_timeout_s": 0.70,
                 "enforce_vslam_health": safety_enforce_vslam_health,
                 "vslam_health_timeout_s": 1.5,
                 "directional_depth_safety_enabled": False,
@@ -1055,7 +1068,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("drive_startup_delay_s", default_value="6.0"),
             DeclareLaunchArgument("oak_startup_delay_s", default_value="8.0"),
             DeclareLaunchArgument("vslam_startup_delay_s", default_value="6.0"),
-            DeclareLaunchArgument("vslam_enable_imu_fusion", default_value="True"),
+            DeclareLaunchArgument("vslam_tracking_mode", default_value="1"),
             DeclareLaunchArgument("vslam_enable_image_denoising", default_value="False"),
             DeclareLaunchArgument("enable_mapping_sweep", default_value="False"),
             DeclareLaunchArgument("mapping_sweep_confirm", default_value=""),
@@ -1087,8 +1100,6 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("ess_input_layer_height", default_value="288"),
             DeclareLaunchArgument("depth_obstacle_depth_topic", default_value="/oak/stereo/image_raw"),
             DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info"),
-            DeclareLaunchArgument("enable_collision_monitor", default_value="True"),
-            DeclareLaunchArgument("collision_monitor_activation_delay_s", default_value="6.0"),
             DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
             DeclareLaunchArgument("nvblox_activation_delay_s", default_value="1.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
@@ -1175,6 +1186,8 @@ def generate_launch_description() -> LaunchDescription:
                         period=oak_startup_delay_s,
                         actions=[
                             LogInfo(msg="SN15 OAK-D startup window complete; starting Isaac ROS VSLAM and VSLAM gate"),
+                            visual_slam_left_converter,
+                            visual_slam_right_converter,
                             visual_slam,
                             vslam_gate,
                             TimerAction(
@@ -1195,7 +1208,6 @@ def generate_launch_description() -> LaunchDescription:
                                     depth_scan_projector,
                                     coverage_velocity_smoother,
                                     coverage_velocity_smoother_lifecycle,
-                                    collision_monitor,
                                     static_map_server,
                                     static_map_lifecycle,
                                     map_odom_anchor,
@@ -1218,18 +1230,6 @@ def generate_launch_description() -> LaunchDescription:
                                                     exploration_mission,
                                                     run_recorder,
                                                     mapping_sweep,
-                                                    TimerAction(
-                                                        period=collision_monitor_activation_delay_s,
-                                                        actions=[
-                                                            LogInfo(
-                                                                msg=(
-                                                                    "SN15 Nav2 startup window complete; activating collision monitor "
-                                                                    "after costmap footprint and depth scan are available"
-                                                                )
-                                                            ),
-                                                            collision_monitor_lifecycle,
-                                                        ],
-                                                    ),
                                                     TimerAction(
                                                         period=coverage_sweep_startup_delay_s,
                                                         actions=[
@@ -1261,6 +1261,28 @@ def generate_launch_description() -> LaunchDescription:
                     target_action=visual_slam,
                     on_exit=[
                         OpaqueFunction(function=shutdown_once, kwargs={"reason": "visual_slam_launch_container exited"}),
+                    ],
+                )
+            ),
+            RegisterEventHandler(
+                OnProcessExit(
+                    target_action=visual_slam_left_converter,
+                    on_exit=[
+                        OpaqueFunction(
+                            function=shutdown_once,
+                            kwargs={"reason": "visual_slam_left_converter_container exited"},
+                        ),
+                    ],
+                )
+            ),
+            RegisterEventHandler(
+                OnProcessExit(
+                    target_action=visual_slam_right_converter,
+                    on_exit=[
+                        OpaqueFunction(
+                            function=shutdown_once,
+                            kwargs={"reason": "visual_slam_right_converter_container exited"},
+                        ),
                     ],
                 )
             ),

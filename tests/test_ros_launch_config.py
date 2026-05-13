@@ -26,19 +26,15 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("enable_navigation_supervisor", launch_text)
         self.assertIn("ess_depth,\n                                    disparity_baseline_patch,\n                                    depth_scan_projector,", launch_text)
         self.assertIn(
-            "coverage_velocity_smoother,\n                                    coverage_velocity_smoother_lifecycle,\n                                    collision_monitor,",
+            "coverage_velocity_smoother,\n                                    coverage_velocity_smoother_lifecycle,\n                                    static_map_server,",
             launch_text,
         )
-        self.assertIn(
-            "collision_monitor,\n                                    static_map_server,\n                                    static_map_lifecycle,\n                                    map_odom_anchor,\n                                    robot_footprint_marker,\n                                    learned_freespace_scan,",
-            launch_text,
-        )
+        self.assertIn("static_map_lifecycle,\n                                    map_odom_anchor,", launch_text)
         self.assertIn("starting nvblox perception before Nav2", launch_text)
         self.assertIn("nvblox_perception,\n                                            TimerAction(", launch_text)
         self.assertIn("starting Nav2 lifecycle stack", launch_text)
         self.assertIn("nav2,\n                                                    manual_teleop_relay,", launch_text)
-        self.assertIn("activating collision monitor", launch_text)
-        self.assertIn("collision_monitor_lifecycle,", launch_text)
+        self.assertNotIn("lifecycle_manager_collision_monitor", launch_text)
 
     def test_visual_slam_container_exit_shuts_down_launch(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
@@ -109,14 +105,14 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('target_action=coverage_sweep', launch_text)
         self.assertIn('"health_period_s": 0.1', launch_text)
 
-    def test_collision_monitor_is_between_cmd_vel_and_safety_gate(self) -> None:
+    def test_collision_monitor_is_between_velocity_smoother_and_safety_gate(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
         nav2_text = NAV2_CONFIG.read_text()
 
-        self.assertIn('package="nav2_collision_monitor"', launch_text)
-        self.assertIn('executable="collision_monitor"', launch_text)
-        self.assertIn('name="lifecycle_manager_collision_monitor"', launch_text)
-        self.assertIn('DeclareLaunchArgument("enable_collision_monitor", default_value="True")', launch_text)
+        self.assertIn('FindPackageShare("nav2_bringup"), "launch", "navigation_launch.py"', launch_text)
+        self.assertIn("collision_monitor:", nav2_text)
+        self.assertNotIn('name="lifecycle_manager_collision_monitor"', launch_text)
+        self.assertNotIn('DeclareLaunchArgument("enable_collision_monitor"', launch_text)
         self.assertIn('DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/collision_cmd_vel")', launch_text)
         self.assertIn('("cmd_vel_in", safety_gate_cmd_vel_in_topic)', launch_text)
         self.assertIn('DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True")', launch_text)
@@ -124,8 +120,8 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04")', launch_text)
         self.assertIn('"max_reverse_linear_mps": safety_max_reverse_linear_mps', launch_text)
         self.assertIn('"linear_deadband_mps": 0.015', launch_text)
-        self.assertIn('"angular_deadband_radps": 0.06', launch_text)
-        self.assertIn("cmd_vel_in_topic: /cmd_vel", nav2_text)
+        self.assertIn('"angular_deadband_radps": 0.02', launch_text)
+        self.assertIn("cmd_vel_in_topic: /cmd_vel_smoothed", nav2_text)
         self.assertIn("cmd_vel_out_topic: /sn15/collision_cmd_vel", nav2_text)
         self.assertIn("source_timeout: 0.80", nav2_text)
         self.assertIn("base_shift_correction: false", nav2_text)
@@ -135,8 +131,8 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("type: polygon", nav2_text)
         self.assertNotIn("FrontCornerStop:", nav2_text)
         self.assertNotIn("polygons: [FootprintStop, FrontCornerStop", nav2_text)
-        self.assertIn("points: [1.00, 0.45, 1.00, -0.45, 0.30, -0.45, 0.30, 0.45]", nav2_text)
-        self.assertIn("max_points: 12", nav2_text)
+        self.assertIn('points: "[[1.00, 0.45], [1.00, -0.45], [0.30, -0.45], [0.30, 0.45]]"', nav2_text)
+        self.assertIn("min_points: 13", nav2_text)
         self.assertIn("slowdown_ratio: 0.60", nav2_text)
         self.assertIn("topic: /oak/rgbd/scan", nav2_text)
         self.assertIn('"directional_depth_safety_enabled": False', launch_text)
@@ -156,7 +152,7 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("sn15_replanning_with_backtrack.xml", setup_text)
         self.assertIn("sn15_replanning_with_backtrack.xml", nav2_text)
         self.assertIn("behavior_plugins: [backup, wait]", nav2_text)
-        self.assertIn("plugin: nav2_behaviors/BackUp", nav2_text)
+        self.assertIn("plugin: nav2_behaviors::BackUp", nav2_text)
         self.assertIn("track_unknown_space: true", nav2_text)
         self.assertIn('package="nav2_map_server"', launch_text)
         self.assertIn('executable="map_server"', launch_text)
@@ -242,12 +238,9 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('name="lifecycle_manager_coverage_velocity_smoother"', launch_text)
         self.assertIn('"node_names": ["sn15_coverage_velocity_smoother"]', launch_text)
         self.assertIn('("cmd_vel", "/sn15/coverage_cmd_vel")', launch_text)
-        self.assertIn('("cmd_vel_smoothed", "/cmd_vel")', launch_text)
+        self.assertIn('("cmd_vel_smoothed", "/cmd_vel_smoothed")', launch_text)
         self.assertIn('"cmd_vel_topic": "/sn15/coverage_cmd_vel"', launch_text)
-        self.assertIn(
-            "coverage_velocity_smoother,\n                                    coverage_velocity_smoother_lifecycle,\n                                    collision_monitor,",
-            launch_text,
-        )
+        self.assertIn("cmd_vel_in_topic: /cmd_vel_smoothed", NAV2_CONFIG.read_text())
 
     def test_oak_hardware_depth_is_default_and_gpu_stereo_depth_is_optional(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
@@ -304,13 +297,15 @@ class RosLaunchConfigTests(TestCase):
         nav2_text = NAV2_CONFIG.read_text()
 
         self.assertIn("min_x_velocity_threshold: 0.015", nav2_text)
-        self.assertIn("min_theta_velocity_threshold: 0.06", nav2_text)
+        self.assertIn("min_theta_velocity_threshold: 0.01", nav2_text)
         self.assertIn("use_velocity_scaled_lookahead_dist: false", nav2_text)
         self.assertIn("use_fixed_curvature_lookahead: true", nav2_text)
         self.assertIn("curvature_lookahead_dist: 0.28", nav2_text)
         self.assertIn("max_accel: [0.18, 0.0, 0.35]", nav2_text)
         self.assertIn("max_decel: [-0.22, 0.0, -0.45]", nav2_text)
-        self.assertIn("deadband_velocity: [0.015, 0.0, 0.06]", nav2_text)
+        self.assertIn("smoothing_frequency: 20.0", nav2_text)
+        self.assertIn("deadband_velocity: [0.015, 0.0, 0.0]", nav2_text)
+        self.assertIn("velocity_timeout: 0.5", nav2_text)
         self.assertIn('"backtrack_timeout_s": 35.0', launch_text)
 
     def test_learned_freespace_adapter_is_explicitly_enabled(self) -> None:
@@ -328,8 +323,9 @@ class RosLaunchConfigTests(TestCase):
 
         launch_text = LAUNCH_FILE.read_text()
 
-        self.assertIn("enable_imu_fusion: true", config_text)
-        self.assertIn('DeclareLaunchArgument("vslam_enable_imu_fusion", default_value="True")', launch_text)
+        self.assertIn("tracking_mode: 1", config_text)
+        self.assertIn('DeclareLaunchArgument("vslam_tracking_mode", default_value="1")', launch_text)
+        self.assertNotIn("enable_imu_fusion", config_text)
         self.assertIn("enable_image_denoising: false", config_text)
         self.assertIn("sync_matching_threshold_ms: 8.0", config_text)
         self.assertNotIn("denoise_input_images", config_text)

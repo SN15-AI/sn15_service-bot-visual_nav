@@ -66,6 +66,7 @@ class SafetyGateCoreTests(TestCase):
 
         self.assertEqual(apply_motion_deadband(0.014, -0.059, config=config), (0.0, 0.0))
         self.assertEqual(apply_motion_deadband(0.02, -0.08, config=config), (0.02, -0.08))
+        self.assertEqual(apply_motion_deadband(0.02, -0.04, config=config), (0.02, -0.04))
 
     def test_directional_depth_safety_blocks_forward_but_allows_reverse_escape(self) -> None:
         config = DirectionalDepthSafetyConfig(
@@ -209,12 +210,10 @@ class SafetyGateCoreTests(TestCase):
     def test_nav2_params_load_bounded_reverse_but_not_spin_recovery(self) -> None:
         params_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "nav2_params.yaml"
         params = yaml.safe_load(params_path.read_text())
-        bt_plugins = params["bt_navigator"]["ros__parameters"]["plugin_lib_names"]
+        bt_nav_params = params["bt_navigator"]["ros__parameters"]
         behavior_plugins = params["behavior_server"]["ros__parameters"]["behavior_plugins"]
 
-        self.assertIn("nav2_back_up_action_bt_node", bt_plugins)
-        self.assertIn("nav2_spin_action_bt_node", bt_plugins)
-        self.assertIn("nav2_wait_action_bt_node", bt_plugins)
+        self.assertNotIn("plugin_lib_names", bt_nav_params)
         self.assertNotIn("spin", behavior_plugins)
         self.assertIn("backup", behavior_plugins)
         self.assertEqual(behavior_plugins, ["backup", "wait"])

@@ -3,7 +3,7 @@ visual_slam_node:
     num_cameras: 2
     min_num_images: 2
     sync_matching_threshold_ms: 8.0
-    enable_imu_fusion: true
+    tracking_mode: 1
     base_frame: base_link
     imu_frame: oak_imu_frame
     camera_optical_frames:

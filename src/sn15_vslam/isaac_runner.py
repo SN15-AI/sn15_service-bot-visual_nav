@@ -140,7 +140,7 @@ def build_isaac_command() -> list[str]:
         "isaac_ros_visual_slam",
         "--ros-args",
         "-p",
-        "enable_imu_fusion:=true",
+        "tracking_mode:=1",
         "-p",
         "rectified_images:=false",
         "-p",

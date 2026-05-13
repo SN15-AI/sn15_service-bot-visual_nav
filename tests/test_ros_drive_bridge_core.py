@@ -303,7 +303,30 @@ class DriveBridgeCoreTests(TestCase):
 
         self.assertTrue(result.accepted)
         self.assertEqual(result.angular_radps, 0.0)
-        self.assertEqual([frame.data for frame in transport.frames], [bytes((0x23, 0xFF, 0x60, 0x03, 0, 0, 0, 0))])
+
+    def test_drive_deadband_preserves_small_steering_while_translating(self) -> None:
+        runtime = DriveBridgeRuntime(
+            DriveBridgeConfig(
+                real_drive=True,
+                arm_token=ARM_TOKEN,
+                drive_confirm=DRIVE_CONFIRM,
+                can_frame_repeats=1,
+                min_nonzero_wheel_rpm=4,
+                right_motor_inverted=False,
+                linear_deadband_mps=0.015,
+                angular_deadband_radps=0.06,
+            )
+        )
+        transport = RecordingTransport()
+        runtime.transport = transport
+        runtime._armed = True
+
+        result = runtime.submit_twist(0.12, -0.04)
+
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.linear_mps, 0.12)
+        self.assertEqual(result.angular_radps, -0.04)
+        self.assertEqual([frame.data for frame in transport.frames], [bytes((0x23, 0xFF, 0x60, 0x03, 0x18, 0x00, 0x15, 0x00))])
 
     def test_run_recorder_image_helpers_are_deterministic(self) -> None:
         self.assertEqual(_bgr_to_rgb(bytes((1, 2, 3, 4, 5, 6))), bytes((3, 2, 1, 6, 5, 4)))

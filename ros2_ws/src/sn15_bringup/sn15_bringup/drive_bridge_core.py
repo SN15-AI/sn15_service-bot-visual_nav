@@ -487,7 +487,7 @@ def _apply_twist_deadband(
 ) -> tuple[float, float]:
     if abs(linear_mps) < linear_deadband_mps:
         linear_mps = 0.0
-    if abs(angular_radps) < angular_deadband_radps:
+    if linear_mps == 0.0 and abs(angular_radps) < angular_deadband_radps:
         angular_radps = 0.0
     return linear_mps, angular_radps
 
