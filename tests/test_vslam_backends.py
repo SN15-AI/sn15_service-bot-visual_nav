@@ -8,7 +8,7 @@ from unittest import TestCase
 
 from sn15_vslam.backends import BackendQualityGate, estimate_isaac_pose_track
 from sn15_vslam.exporter import export_vslam_dataset
-from sn15_vslam.isaac_runner import build_isaac_command, load_manifest_frames, load_stereo_calibration, run_replay
+from sn15_vslam.isaac_runner import _ros_env, build_isaac_command, load_manifest_frames, load_stereo_calibration, run_replay
 
 
 class VslamBackendTests(TestCase):
@@ -105,6 +105,44 @@ class VslamBackendTests(TestCase):
         self.assertIn("visual_slam/image_0:=left/image_rect_mono", command)
         self.assertIn("visual_slam/image_1:=right/image_rect_mono", command)
         self.assertIn("visual_slam/imu:=camera/imu", command)
+
+    def test_isaac_runner_runtime_env_defaults_to_jazzy_paths(self) -> None:
+        previous = {key: os.environ.get(key) for key in ["ROS_DISTRO", "SN15_ROS_DISTRO", "SN15_CUDA_ROOT", "SN15_VPI_ROOT", "SN15_ISAAC_GXF_ROOT"]}
+        try:
+            for key in previous:
+                os.environ.pop(key, None)
+
+            env = _ros_env()
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+        self.assertIn("/opt/ros/jazzy/share/isaac_ros_gxf/gxf/lib/core", env["LD_LIBRARY_PATH"])
+        self.assertIn("/opt/nvidia/vpi4/lib/x86_64-linux-gnu", env["LD_LIBRARY_PATH"])
+        self.assertIn("/usr/local/cuda/targets/x86_64-linux/lib", env["LD_LIBRARY_PATH"])
+
+    def test_isaac_runner_runtime_env_allows_migration_overrides(self) -> None:
+        previous = {key: os.environ.get(key) for key in ["ROS_DISTRO", "SN15_CUDA_ROOT", "SN15_VPI_ROOT", "SN15_ISAAC_GXF_ROOT"]}
+        try:
+            os.environ["ROS_DISTRO"] = "jazzy"
+            os.environ["SN15_CUDA_ROOT"] = "/opt/cuda-test"
+            os.environ["SN15_VPI_ROOT"] = "/opt/vpi-test"
+            os.environ["SN15_ISAAC_GXF_ROOT"] = "/opt/gxf-test"
+
+            env = _ros_env()
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+        self.assertIn("/opt/gxf-test/cuda", env["LD_LIBRARY_PATH"])
+        self.assertIn("/opt/vpi-test/lib/x86_64-linux-gnu", env["LD_LIBRARY_PATH"])
+        self.assertIn("/opt/cuda-test/lib64", env["LD_LIBRARY_PATH"])
 
     def test_isaac_runner_loads_calibration_baseline(self) -> None:
         with TemporaryDirectory() as tmpdir:

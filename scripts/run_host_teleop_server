@@ -6,11 +6,12 @@ cd "$(dirname "$0")/.."
 mkdir -p data/runs/ros_logs data/runs
 : > data/runs/ros_logs/live_isaac_ros_visual_slam.log
 
-source /opt/ros/humble/setup.bash
+ROS_DISTRO="${SN15_ROS_DISTRO:-jazzy}"
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
 set -u
 export ROS_LOG_DIR="${PWD}/data/runs/ros_logs"
 
-# Do not clear PYTHONPATH here. ROS Humble sets it when sourced above, and the
+# Do not clear PYTHONPATH here. ROS 2 sets it when sourced above, and the
 # live Isaac VSLAM bridge imports rclpy from that environment.
 exec .venv/bin/python -m sn15_web.teleop_server \
   --source depthai \

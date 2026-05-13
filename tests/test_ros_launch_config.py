@@ -30,9 +30,15 @@ class RosLaunchConfigTests(TestCase):
             launch_text,
         )
         self.assertIn(
-            "collision_monitor,\n                                    collision_monitor_lifecycle,\n                                    static_map_server,\n                                    static_map_lifecycle,\n                                    map_odom_anchor,\n                                    robot_footprint_marker,\n                                    nvblox_perception,\n                                    nav2,",
+            "collision_monitor,\n                                    static_map_server,\n                                    static_map_lifecycle,\n                                    map_odom_anchor,\n                                    robot_footprint_marker,\n                                    learned_freespace_scan,",
             launch_text,
         )
+        self.assertIn("starting nvblox perception before Nav2", launch_text)
+        self.assertIn("nvblox_perception,\n                                            TimerAction(", launch_text)
+        self.assertIn("starting Nav2 lifecycle stack", launch_text)
+        self.assertIn("nav2,\n                                                    manual_teleop_relay,", launch_text)
+        self.assertIn("activating collision monitor", launch_text)
+        self.assertIn("collision_monitor_lifecycle,", launch_text)
 
     def test_visual_slam_container_exit_shuts_down_launch(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
@@ -161,7 +167,8 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"static_map_yaml"', launch_text)
         self.assertIn('("map", "/sn15/static_map")', launch_text)
         self.assertIn('executable="sn15_map_odom_anchor"', launch_text)
-        self.assertIn('"initialize_from_persisted_map_base": True', launch_text)
+        self.assertIn('DeclareLaunchArgument("assume_start_at_saved_home", default_value="True")', launch_text)
+        self.assertIn('"initialize_from_persisted_map_base": assume_start_at_saved_home', launch_text)
         self.assertIn('"initialpose_topic": "/initialpose"', launch_text)
         self.assertIn('DeclareLaunchArgument("enable_robot_footprint_marker", default_value="True")', launch_text)
         self.assertIn('executable="sn15_robot_footprint_marker"', launch_text)

@@ -2,12 +2,15 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROS_DISTRO="${SN15_ROS_DISTRO:-jazzy}"
 set +u
-source /opt/ros/humble/setup.bash
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
 set -u
 
-GXF_ROOT=/opt/ros/humble/share/isaac_ros_gxf/gxf/lib
-export LD_LIBRARY_PATH="${GXF_ROOT}/serialization:${GXF_ROOT}/core:${GXF_ROOT}/std:${GXF_ROOT}/cuda:${GXF_ROOT}/multimedia:${GXF_ROOT}/npp:${GXF_ROOT}/logger:/opt/nvidia/vpi3/lib/x86_64-linux-gnu:/usr/local/cuda-12.2/targets/x86_64-linux/lib:/usr/local/cuda-12.2/lib64:${LD_LIBRARY_PATH:-}"
+GXF_ROOT="${SN15_ISAAC_GXF_ROOT:-/opt/ros/${ROS_DISTRO}/share/isaac_ros_gxf/gxf/lib}"
+CUDA_ROOT="${SN15_CUDA_ROOT:-/usr/local/cuda}"
+VPI_ROOT="${SN15_VPI_ROOT:-/opt/nvidia/vpi4}"
+export LD_LIBRARY_PATH="${GXF_ROOT}/serialization:${GXF_ROOT}/core:${GXF_ROOT}/std:${GXF_ROOT}/cuda:${GXF_ROOT}/multimedia:${GXF_ROOT}/npp:${GXF_ROOT}/logger:${VPI_ROOT}/lib/x86_64-linux-gnu:${CUDA_ROOT}/targets/x86_64-linux/lib:${CUDA_ROOT}/lib64:${LD_LIBRARY_PATH:-}"
 export PYTHONPATH="${REPO_DIR}/src:${PYTHONPATH:-}"
 
 exec python3 -m sn15_vslam.isaac_runner "$@"

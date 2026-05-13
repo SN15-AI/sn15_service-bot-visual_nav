@@ -16,6 +16,8 @@ from typing import Iterable
 import numpy as np
 from PIL import Image
 
+DEFAULT_ROS_DISTRO = "jazzy"
+
 
 @dataclass(frozen=True)
 class StereoCalibration:
@@ -327,7 +329,10 @@ def _run_ros_publish_loop(
 
 def _ros_env(ros_log_dir: Path | None = None) -> dict[str, str]:
     env = os.environ.copy()
-    gxf = "/opt/ros/humble/share/isaac_ros_gxf/gxf/lib"
+    ros_distro = env.get("ROS_DISTRO") or env.get("SN15_ROS_DISTRO") or DEFAULT_ROS_DISTRO
+    gxf = env.get("SN15_ISAAC_GXF_ROOT", f"/opt/ros/{ros_distro}/share/isaac_ros_gxf/gxf/lib")
+    cuda_root = env.get("SN15_CUDA_ROOT", "/usr/local/cuda")
+    vpi_root = env.get("SN15_VPI_ROOT", "/opt/nvidia/vpi4")
     required = [
         f"{gxf}/serialization",
         f"{gxf}/core",
@@ -336,9 +341,9 @@ def _ros_env(ros_log_dir: Path | None = None) -> dict[str, str]:
         f"{gxf}/multimedia",
         f"{gxf}/npp",
         f"{gxf}/logger",
-        "/opt/nvidia/vpi3/lib/x86_64-linux-gnu",
-        "/usr/local/cuda-12.2/targets/x86_64-linux/lib",
-        "/usr/local/cuda-12.2/lib64",
+        f"{vpi_root}/lib/x86_64-linux-gnu",
+        f"{cuda_root}/targets/x86_64-linux/lib",
+        f"{cuda_root}/lib64",
     ]
     existing = env.get("LD_LIBRARY_PATH", "")
     env["LD_LIBRARY_PATH"] = ":".join(required + ([existing] if existing else []))
