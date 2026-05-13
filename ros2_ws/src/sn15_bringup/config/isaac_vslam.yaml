@@ -18,7 +18,7 @@ visual_slam_node:
     enable_ground_constraint_in_slam: false
     enable_localization_n_mapping: false
     enable_image_denoising: false
-    rectified_images: true
+    rectified_images: false
     enable_debug_mode: false
     gyro_noise_density: 0.000244
     gyro_random_walk: 0.000019393

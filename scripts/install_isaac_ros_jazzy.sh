@@ -75,7 +75,7 @@ echo
 echo "Installing Isaac ROS CLI and compute dependencies..."
 sudo apt-get update
 python3 -m pip install termcolor --break-system-packages
-sudo apt-get install -y isaac-ros-cli cuda-toolkit-13-0
+sudo apt-get install -y --allow-downgrades isaac-ros-cli cuda-toolkit-13-0
 
 if ! rosdep db >/dev/null 2>&1; then
   sudo rosdep init || true
@@ -88,7 +88,7 @@ rosdep update
 
 echo
 echo "Installing SN15 ROS runtime packages..."
-sudo apt-get install -y \
+sudo apt-get install -y --allow-downgrades \
   ros-jazzy-depthai-ros-v3 \
   ros-jazzy-nav2-bringup \
   ros-jazzy-nav2-map-server \
@@ -104,7 +104,6 @@ sudo apt-get install -y \
   ros-jazzy-isaac-ros-nvblox \
   ros-jazzy-nvblox-ros \
   ros-jazzy-nvblox-nav2 \
-  ros-jazzy-isaac-ros-bi3d-freespace \
   ros-jazzy-isaac-ros-unet
 
 echo

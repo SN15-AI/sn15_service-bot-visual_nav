@@ -66,7 +66,7 @@ class WebTeleopConfig:
     port: int = 8080
     source: str = "depthai"
     fps: float = 12.0
-    usb_speed: str = "super"
+    usb_speed: str = "high"
     stream_hz: float = 8.0
     map_hz: float = 2.0
     max_linear_mps: float = 0.05
@@ -2470,7 +2470,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--source", choices=("depthai", "synthetic"), default="depthai")
     parser.add_argument("--fps", type=float, default=12.0)
-    parser.add_argument("--usb-speed", choices=("auto", "high", "super", "super_plus"), default="super")
+    parser.add_argument("--usb-speed", choices=("auto", "high", "super", "super_plus"), default="high")
     parser.add_argument("--stream-hz", type=float, default=8.0)
     parser.add_argument("--map-hz", type=float, default=2.0)
     parser.add_argument("--max-linear-mps", type=float, default=0.05)

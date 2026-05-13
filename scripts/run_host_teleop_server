@@ -15,7 +15,7 @@ export ROS_LOG_DIR="${PWD}/data/runs/ros_logs"
 # live Isaac VSLAM bridge imports rclpy from that environment.
 exec .venv/bin/python -m sn15_web.teleop_server \
   --source depthai \
-  --usb-speed super \
+  --usb-speed high \
   --host 0.0.0.0 \
   --port 8080 \
   --real-drive \

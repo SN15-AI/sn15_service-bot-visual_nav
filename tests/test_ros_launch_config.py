@@ -54,7 +54,7 @@ class RosLaunchConfigTests(TestCase):
 
         self.assertIn("driver:", config_text)
         self.assertNotIn("camera:", config_text)
-        self.assertIn("i_usb_speed: SUPER", config_text)
+        self.assertIn("i_usb_speed: HIGH", config_text)
         self.assertNotIn("i_usb_speed: SUPER_PLUS", config_text)
         self.assertIn("i_enable_sync: false", config_text)
         self.assertIn("i_enable_diagnostics: false", config_text)
