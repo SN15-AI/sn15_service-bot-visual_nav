@@ -6,7 +6,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
-from action_msgs.msg import GoalInfo
+from action_msgs.msg import GoalInfo, GoalStatus
 from action_msgs.srv import CancelGoal
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Twist
@@ -28,6 +28,17 @@ def normalize_angle(angle_rad: float) -> float:
     return angle_rad
 
 
+def should_use_local_pose_alignment(
+    current_x_m: float,
+    current_y_m: float,
+    home_x_m: float,
+    home_y_m: float,
+    *,
+    max_distance_m: float,
+) -> bool:
+    return hypot(home_x_m - current_x_m, home_y_m - current_y_m) <= max_distance_m
+
+
 def should_use_local_yaw_alignment(
     current_x_m: float,
     current_y_m: float,
@@ -36,7 +47,13 @@ def should_use_local_yaw_alignment(
     *,
     xy_tolerance_m: float,
 ) -> bool:
-    return hypot(home_x_m - current_x_m, home_y_m - current_y_m) <= xy_tolerance_m
+    return should_use_local_pose_alignment(
+        current_x_m,
+        current_y_m,
+        home_x_m,
+        home_y_m,
+        max_distance_m=xy_tolerance_m,
+    )
 
 
 def yaw_alignment_command(
@@ -109,25 +126,36 @@ def local_pose_alignment_command(
         return 0.0, angular, "turn_to_home", distance_m, heading_error_rad, final_yaw_error_rad
 
     forward_m = cos(current_yaw_rad) * dx_m + sin(current_yaw_rad) * dy_m
-    lateral_m = -sin(current_yaw_rad) * dx_m + cos(current_yaw_rad) * dy_m
     if forward_m <= 0.0:
         return 0.0, angular, "turn_to_home", distance_m, heading_error_rad, final_yaw_error_rad
+    if abs(heading_error_rad) > heading_gate_rad:
+        return 0.0, angular, "turn_to_home", distance_m, heading_error_rad, final_yaw_error_rad
 
-    curvature = 2.0 * lateral_m / max(distance_m * distance_m, 1e-6)
     distance_limited_linear = min(max_linear_mps, max(min_linear_mps, distance_m * 0.35))
-    if abs(curvature) < 1e-6:
-        linear = distance_limited_linear
-        angular = 0.0
-    else:
-        curvature_limited_linear = max_angular_radps / abs(curvature)
-        if curvature_limited_linear < min_linear_mps:
-            return 0.0, angular, "turn_to_home", distance_m, heading_error_rad, final_yaw_error_rad
-        linear = min(distance_limited_linear, curvature_limited_linear)
-        angular = curvature * linear
-        if abs(heading_error_rad) > heading_gate_rad and abs(angular) < min_angular_radps:
-            angular = min_angular_radps if angular >= 0.0 else -min_angular_radps
+    heading_scale = max(0.35, cos(abs(heading_error_rad)))
+    linear = distance_limited_linear * heading_scale
     angular = max(-max_angular_radps, min(max_angular_radps, angular))
     return linear, angular, "drive_to_home", distance_m, heading_error_rad, final_yaw_error_rad
+
+
+def local_pose_alignment_duration_budget_s(
+    start_x_m: float,
+    start_y_m: float,
+    start_yaw_rad: float,
+    home_x_m: float,
+    home_y_m: float,
+    home_yaw_rad: float,
+    *,
+    max_linear_mps: float,
+    max_angular_radps: float,
+    min_duration_s: float,
+    max_duration_s: float,
+    margin_s: float,
+) -> float:
+    distance_s = hypot(home_x_m - start_x_m, home_y_m - start_y_m) / max(max_linear_mps, 1e-3)
+    yaw_s = abs(normalize_angle(home_yaw_rad - start_yaw_rad)) / max(max_angular_radps, 1e-3)
+    budget_s = margin_s + distance_s + yaw_s
+    return max(min_duration_s, min(max_duration_s, budget_s))
 
 
 class HomeNavigator(Node):
@@ -142,6 +170,8 @@ class HomeNavigator(Node):
         self.declare_parameter("default_goal_checker_id", "goal_checker")
         self.declare_parameter("home_goal_checker_id", "precise_home_goal_checker")
         self.declare_parameter("current_pose_timeout_s", 1.5)
+        self.declare_parameter("local_pose_align_enabled", True)
+        self.declare_parameter("local_pose_align_max_distance_m", 0.85)
         self.declare_parameter("local_yaw_align_enabled", True)
         self.declare_parameter("local_yaw_align_xy_tolerance_m", 0.08)
         self.declare_parameter("local_yaw_align_yaw_tolerance_rad", 0.04)
@@ -151,9 +181,13 @@ class HomeNavigator(Node):
         self.declare_parameter("local_yaw_align_no_progress_timeout_s", 3.0)
         self.declare_parameter("local_yaw_align_min_progress_rad", 0.03)
         self.declare_parameter("local_yaw_align_max_map_drift_m", 0.75)
+        self.declare_parameter("local_pose_align_min_duration_s", 25.0)
+        self.declare_parameter("local_pose_align_max_duration_s", 90.0)
+        self.declare_parameter("local_pose_align_duration_margin_s", 8.0)
+        self.declare_parameter("local_pose_align_max_pose_jump_m", 0.35)
         self.declare_parameter("local_pose_align_xy_goal_tolerance_m", 0.08)
         self.declare_parameter("local_pose_align_heading_gate_rad", 0.35)
-        self.declare_parameter("local_pose_align_rotate_only_heading_rad", 1.20)
+        self.declare_parameter("local_pose_align_rotate_only_heading_rad", 0.70)
         self.declare_parameter("local_pose_align_max_linear_mps", 0.08)
         self.declare_parameter("local_pose_align_min_linear_mps", 0.025)
         self.declare_parameter(
@@ -172,6 +206,12 @@ class HomeNavigator(Node):
             ],
         )
         self.declare_parameter("pre_navigation_settle_s", 0.40)
+        self.declare_parameter("cancel_all_before_navigation", True)
+        self.declare_parameter("cancel_all_timeout_s", 2.0)
+        self.declare_parameter("nav2_home_progress_watchdog_enabled", True)
+        self.declare_parameter("nav2_home_no_progress_timeout_s", 6.0)
+        self.declare_parameter("nav2_home_min_progress_m", 0.05)
+        self.declare_parameter("nav2_home_max_distance_growth_m", 0.35)
 
         self._nav_client = ActionClient(self, NavigateToPose, str(self.get_parameter("action_server").value))
         self._cancel_client = self.create_client(CancelGoal, str(self.get_parameter("cancel_service").value))
@@ -199,16 +239,27 @@ class HomeNavigator(Node):
         self._go_home_srv = self.create_service(Trigger, "~/go_home", self._on_go_home)
         self._dispatch_timer = self.create_timer(0.10, self._on_dispatch_timer)
         self._active_goal = None
+        self._active_nav2_home_goal: NavigateToPose.Goal | None = None
+        self._active_nav2_home_started_s: float | None = None
+        self._active_nav2_home_start_distance_m: float | None = None
+        self._active_nav2_home_best_distance_m: float | None = None
+        self._active_nav2_home_last_progress_s: float | None = None
+        self._active_nav2_home_cancel_future: Any | None = None
         self._pending_goal: NavigateToPose.Goal | None = None
         self._pending_mode = "nav2"
         self._pending_ready_at_s: float | None = None
+        self._pending_cancel_future: Any | None = None
+        self._pending_cancel_started_s: float | None = None
         self._latest_pose: tuple[float, float, float] | None = None
         self._latest_pose_wall_s: float | None = None
         self._local_align_goal: NavigateToPose.Goal | None = None
         self._local_align_start_pose: tuple[float, float, float] | None = None
         self._local_align_started_s: float | None = None
+        self._local_align_deadline_s: float | None = None
+        self._local_align_previous_pose: tuple[float, float, float] | None = None
         self._local_align_last_progress_error: float | None = None
         self._local_align_last_progress_s: float | None = None
+        self._local_align_last_progress_phase: str | None = None
         self.get_logger().info("SN15 home navigator ready")
 
     def _on_go_home(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
@@ -224,6 +275,8 @@ class HomeNavigator(Node):
         self._pending_goal = goal
         self._pending_mode = "local_pose_align" if self._should_use_local_pose_align(goal) else "nav2"
         self._pending_ready_at_s = None
+        self._pending_cancel_future = None
+        self._pending_cancel_started_s = None
         response.success = True
         response.message = (
             f"go home queued via {self._pending_mode}: "
@@ -237,17 +290,37 @@ class HomeNavigator(Node):
         if self._local_align_goal is not None:
             self._tick_local_yaw_alignment()
             return
+        if self._active_goal is not None:
+            self._tick_nav2_home_progress_watchdog()
         if self._pending_goal is None:
+            return
+        if self._pending_cancel_future is not None:
+            if self._pending_cancel_future.done():
+                detail = self._cancel_result_detail(self._pending_cancel_future)
+                self._pending_cancel_future = None
+                self._pending_cancel_started_s = None
+                self._begin_pre_navigation_settle(
+                    f"{detail}; dispatching {self._pending_mode} home goal",
+                )
+                return
+            started_s = self._pending_cancel_started_s or monotonic()
+            timeout_s = float(self.get_parameter("cancel_all_timeout_s").value)
+            if monotonic() - started_s < timeout_s:
+                return
+            self._pending_cancel_future = None
+            self._pending_cancel_started_s = None
+            self._begin_pre_navigation_settle(
+                "timed out waiting for Nav2 cancel-all acknowledgement; "
+                f"dispatching {self._pending_mode} home goal",
+            )
             return
         if self._pending_ready_at_s is None:
             self._stop_manual_and_missions()
             self._prepare_drive_for_navigation()
-            self._cancel_active_nav2_goals()
-            settle_s = float(self.get_parameter("pre_navigation_settle_s").value)
-            self._pending_ready_at_s = monotonic() + max(0.0, settle_s)
-            self._publish_state(
-                "preparing",
-                f"drive re-arm/safety reset requested; dispatching {self._pending_mode} home goal in {settle_s:.2f}s",
+            if self._begin_cancel_active_nav2_goals():
+                return
+            self._begin_pre_navigation_settle(
+                f"drive re-arm/safety reset requested; dispatching {self._pending_mode} home goal",
             )
             return
         if monotonic() < self._pending_ready_at_s:
@@ -266,6 +339,13 @@ class HomeNavigator(Node):
             self._publish_state("rejected", "NavigateToPose action server is not ready")
             return
         self._select_goal_checker(str(self.get_parameter("home_goal_checker_id").value))
+        self._active_nav2_home_goal = goal
+        self._active_nav2_home_started_s = monotonic()
+        current_distance_m = self._distance_to_goal(goal)
+        self._active_nav2_home_start_distance_m = current_distance_m
+        self._active_nav2_home_best_distance_m = current_distance_m
+        self._active_nav2_home_last_progress_s = monotonic()
+        self._active_nav2_home_cancel_future = None
         future = self._nav_client.send_goal_async(goal)
         future.add_done_callback(self._on_goal_response)
         self._publish_state(
@@ -313,22 +393,33 @@ class HomeNavigator(Node):
             return False
         return monotonic() - self._latest_pose_wall_s <= float(self.get_parameter("current_pose_timeout_s").value)
 
+    def _distance_to_goal(self, goal: NavigateToPose.Goal) -> float | None:
+        if not self._latest_pose_is_fresh() or self._latest_pose is None:
+            return None
+        return hypot(float(goal.pose.pose.position.x) - self._latest_pose[0], float(goal.pose.pose.position.y) - self._latest_pose[1])
+
     def _goal_yaw(self, goal: NavigateToPose.Goal) -> float:
         orientation = goal.pose.pose.orientation
         return 2.0 * atan2(float(orientation.z), float(orientation.w))
 
     def _should_use_local_pose_align(self, goal: NavigateToPose.Goal) -> bool:
-        if not bool(self.get_parameter("local_yaw_align_enabled").value):
+        local_pose_enabled = bool(self.get_parameter("local_pose_align_enabled").value)
+        local_yaw_enabled = bool(self.get_parameter("local_yaw_align_enabled").value)
+        if not (local_pose_enabled or local_yaw_enabled):
             return False
         if not self._latest_pose_is_fresh():
             return False
         assert self._latest_pose is not None
-        return should_use_local_yaw_alignment(
+        max_distance_m = float(self.get_parameter("local_pose_align_max_distance_m").value)
+        if not local_pose_enabled:
+            max_distance_m = float(self.get_parameter("local_yaw_align_xy_tolerance_m").value)
+        max_distance_m = max(0.0, max_distance_m)
+        return should_use_local_pose_alignment(
             self._latest_pose[0],
             self._latest_pose[1],
             float(goal.pose.pose.position.x),
             float(goal.pose.pose.position.y),
-            xy_tolerance_m=float(self.get_parameter("local_yaw_align_xy_tolerance_m").value),
+            max_distance_m=max_distance_m,
         )
 
     def _start_local_pose_alignment(self, goal: NavigateToPose.Goal) -> None:
@@ -338,8 +429,26 @@ class HomeNavigator(Node):
         self._local_align_goal = goal
         self._local_align_start_pose = self._latest_pose
         self._local_align_started_s = monotonic()
+        home_x = float(goal.pose.pose.position.x)
+        home_y = float(goal.pose.pose.position.y)
+        home_yaw = self._goal_yaw(goal)
+        self._local_align_deadline_s = self._local_align_started_s + local_pose_alignment_duration_budget_s(
+            self._latest_pose[0],
+            self._latest_pose[1],
+            self._latest_pose[2],
+            home_x,
+            home_y,
+            home_yaw,
+            max_linear_mps=float(self.get_parameter("local_pose_align_max_linear_mps").value),
+            max_angular_radps=float(self.get_parameter("local_yaw_align_max_angular_radps").value),
+            min_duration_s=float(self.get_parameter("local_pose_align_min_duration_s").value),
+            max_duration_s=float(self.get_parameter("local_pose_align_max_duration_s").value),
+            margin_s=float(self.get_parameter("local_pose_align_duration_margin_s").value),
+        )
+        self._local_align_previous_pose = self._latest_pose
         self._local_align_last_progress_error = None
         self._local_align_last_progress_s = self._local_align_started_s
+        self._local_align_last_progress_phase = None
         self._publish_zero_cmd()
         self._publish_state(
             "local_pose_align_started",
@@ -354,8 +463,10 @@ class HomeNavigator(Node):
             self._finish_local_pose_alignment("failed", "current map pose is stale during local pose alignment")
             return
         now_s = monotonic()
-        started_s = self._local_align_started_s or now_s
-        if now_s - started_s > float(self.get_parameter("local_yaw_align_max_duration_s").value):
+        deadline_s = self._local_align_deadline_s or (
+            now_s + float(self.get_parameter("local_yaw_align_max_duration_s").value)
+        )
+        if now_s > deadline_s:
             self._finish_local_pose_alignment("failed", "local pose alignment timed out")
             return
         current_x, current_y, current_yaw = self._latest_pose
@@ -363,14 +474,19 @@ class HomeNavigator(Node):
         if start_pose is None:
             self._finish_local_pose_alignment("failed", "local pose alignment has no start pose")
             return
-        map_drift_m = hypot(current_x - start_pose[0], current_y - start_pose[1])
-        max_map_drift_m = float(self.get_parameter("local_yaw_align_max_map_drift_m").value)
-        if map_drift_m > max_map_drift_m:
+        previous_pose = self._local_align_previous_pose
+        pose_jump_m = 0.0
+        if previous_pose is not None:
+            pose_jump_m = hypot(current_x - previous_pose[0], current_y - previous_pose[1])
+        self._local_align_previous_pose = self._latest_pose
+        max_pose_jump_m = float(self.get_parameter("local_pose_align_max_pose_jump_m").value)
+        if pose_jump_m > max_pose_jump_m:
             self._finish_local_pose_alignment(
                 "failed",
-                f"local pose alignment exceeded map drift guard: {map_drift_m:.3f}m > {max_map_drift_m:.3f}m",
+                f"local pose alignment exceeded pose jump guard: {pose_jump_m:.3f}m > {max_pose_jump_m:.3f}m",
             )
             return
+        travel_from_start_m = hypot(current_x - start_pose[0], current_y - start_pose[1])
         home_x = float(goal.pose.pose.position.x)
         home_y = float(goal.pose.pose.position.y)
         home_yaw = self._goal_yaw(goal)
@@ -394,7 +510,7 @@ class HomeNavigator(Node):
             self._finish_local_pose_alignment("finished", "local pose alignment reached saved home pose")
             return
         progress_error = home_distance_m if phase == "drive_to_home" else abs(phase_error)
-        self._update_local_pose_progress(progress_error, now_s)
+        self._update_local_pose_progress(progress_error, phase, now_s)
         if self._local_align_last_progress_s is not None and (
             now_s - self._local_align_last_progress_s
             > float(self.get_parameter("local_yaw_align_no_progress_timeout_s").value)
@@ -409,14 +525,16 @@ class HomeNavigator(Node):
             "local_pose_align_active",
             f"phase={phase} distance_m={home_distance_m:.3f} phase_error_rad={phase_error:.3f} "
             f"final_yaw_error_rad={final_yaw_error:.3f} linear_x={linear:.3f} angular_z={angular:.3f} "
-            f"map_drift_m={map_drift_m:.3f}",
+            f"travel_from_start_m={travel_from_start_m:.3f} pose_jump_m={pose_jump_m:.3f} "
+            f"deadline_remaining_s={max(0.0, deadline_s - now_s):.1f}",
         )
 
-    def _update_local_pose_progress(self, error: float, now_s: float) -> None:
+    def _update_local_pose_progress(self, error: float, phase: str, now_s: float) -> None:
         min_progress = float(self.get_parameter("local_yaw_align_min_progress_rad").value)
-        if self._local_align_last_progress_error is None:
+        if self._local_align_last_progress_error is None or self._local_align_last_progress_phase != phase:
             self._local_align_last_progress_error = abs(error)
             self._local_align_last_progress_s = now_s
+            self._local_align_last_progress_phase = phase
             return
         if self._local_align_last_progress_error - abs(error) >= min_progress:
             self._local_align_last_progress_error = abs(error)
@@ -427,8 +545,11 @@ class HomeNavigator(Node):
         self._local_align_goal = None
         self._local_align_start_pose = None
         self._local_align_started_s = None
+        self._local_align_deadline_s = None
+        self._local_align_previous_pose = None
         self._local_align_last_progress_error = None
         self._local_align_last_progress_s = None
+        self._local_align_last_progress_phase = None
         self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
         self._publish_state(state, detail)
 
@@ -448,44 +569,127 @@ class HomeNavigator(Node):
                 continue
             client.call_async(Trigger.Request())
 
-    def _cancel_active_nav2_goals(self) -> None:
+    def _begin_pre_navigation_settle(self, detail: str) -> None:
+        settle_s = float(self.get_parameter("pre_navigation_settle_s").value)
+        self._pending_ready_at_s = monotonic() + max(0.0, settle_s)
+        self._publish_state("preparing", f"{detail} in {settle_s:.2f}s")
+
+    def _begin_cancel_active_nav2_goals(self) -> bool:
+        if not bool(self.get_parameter("cancel_all_before_navigation").value):
+            return False
         if not self._cancel_client.service_is_ready():
-            return
+            self._publish_state(
+                "preparing",
+                "Nav2 cancel service is unavailable; continuing after normal pre-navigation settle",
+            )
+            return False
         request = CancelGoal.Request()
         request.goal_info = GoalInfo()
         request.goal_info.stamp = Time(sec=0, nanosec=0)
-        self._cancel_client.call_async(request)
+        self._pending_cancel_future = self._cancel_client.call_async(request)
+        self._pending_cancel_started_s = monotonic()
+        self._publish_state("canceling", "canceling existing Nav2 goals before dispatching saved home goal")
+        return True
+
+    def _cancel_result_detail(self, future: Any) -> str:
+        try:
+            response = future.result()
+        except Exception as exc:
+            return f"Nav2 cancel-all request failed: {exc}"
+        return_code = getattr(response, "return_code", None)
+        canceling = getattr(response, "goals_canceling", ())
+        return f"Nav2 cancel-all completed return_code={return_code} goals_canceling={len(canceling)}"
 
     def _on_goal_response(self, future) -> None:
         try:
             goal_handle = future.result()
         except Exception as exc:
             self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
+            self._clear_active_nav2_home_tracking()
             self._publish_state("rejected", f"NavigateToPose goal request failed: {exc}")
             return
         if not goal_handle.accepted:
             self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
+            self._clear_active_nav2_home_tracking()
             self._publish_state("rejected", "NavigateToPose rejected saved home goal")
             return
         self._active_goal = goal_handle
         self._publish_state("accepted", "NavigateToPose accepted saved home goal")
         goal_handle.get_result_async().add_done_callback(self._on_goal_result)
 
+    def _tick_nav2_home_progress_watchdog(self) -> None:
+        if not bool(self.get_parameter("nav2_home_progress_watchdog_enabled").value):
+            return
+        if self._active_goal is None or self._active_nav2_home_goal is None:
+            return
+        if self._active_nav2_home_cancel_future is not None:
+            if self._active_nav2_home_cancel_future.done():
+                self._active_nav2_home_cancel_future = None
+            return
+        distance_m = self._distance_to_goal(self._active_nav2_home_goal)
+        if distance_m is None:
+            self._cancel_active_nav2_home("current map pose is stale during Nav2 home tracking")
+            return
+        now_s = monotonic()
+        best_m = self._active_nav2_home_best_distance_m
+        min_progress_m = float(self.get_parameter("nav2_home_min_progress_m").value)
+        if best_m is None or best_m - distance_m >= min_progress_m:
+            self._active_nav2_home_best_distance_m = distance_m
+            self._active_nav2_home_last_progress_s = now_s
+        start_m = self._active_nav2_home_start_distance_m
+        max_growth_m = float(self.get_parameter("nav2_home_max_distance_growth_m").value)
+        if start_m is not None and distance_m > start_m + max_growth_m:
+            self._cancel_active_nav2_home(
+                f"Nav2 home tracking diverged: distance_m={distance_m:.3f} start_m={start_m:.3f}"
+            )
+            return
+        last_progress_s = self._active_nav2_home_last_progress_s or self._active_nav2_home_started_s or now_s
+        no_progress_timeout_s = float(self.get_parameter("nav2_home_no_progress_timeout_s").value)
+        if now_s - last_progress_s > no_progress_timeout_s:
+            self._cancel_active_nav2_home(
+                f"Nav2 home tracking made no progress for {now_s - last_progress_s:.1f}s; distance_m={distance_m:.3f}"
+            )
+
+    def _cancel_active_nav2_home(self, detail: str) -> None:
+        self._publish_zero_cmd()
+        if self._active_goal is not None:
+            self._active_nav2_home_cancel_future = self._active_goal.cancel_goal_async()
+        self._active_goal = None
+        self._publish_state("failed", detail)
+
+    def _clear_active_nav2_home_tracking(self) -> None:
+        self._active_goal = None
+        self._active_nav2_home_goal = None
+        self._active_nav2_home_started_s = None
+        self._active_nav2_home_start_distance_m = None
+        self._active_nav2_home_best_distance_m = None
+        self._active_nav2_home_last_progress_s = None
+        self._active_nav2_home_cancel_future = None
+
     def _on_goal_result(self, future) -> None:
         try:
             result = future.result()
         except Exception as exc:
             self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
+            self._clear_active_nav2_home_tracking()
             self._publish_state("failed", f"go home result failed: {exc}")
             return
-        self._active_goal = None
-        self._publish_state("finished", f"go home finished with status={result.status}")
+        self._clear_active_nav2_home_tracking()
+        nav_result = result.result
+        error_code = getattr(nav_result, "error_code", None)
+        error_msg = getattr(nav_result, "error_msg", "")
+        state = "finished" if result.status == GoalStatus.STATUS_SUCCEEDED and error_code in (None, 0) else "failed"
+        self._publish_state(
+            state,
+            f"go home completed with status={result.status} error_code={error_code} error_msg={error_msg!r}",
+        )
         self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
 
     def _publish_state(self, state: str, detail: str) -> None:
         if state in {
             "queued",
             "preparing",
+            "canceling",
             "local_yaw_align_started",
             "local_yaw_align_active",
             "local_pose_align_started",

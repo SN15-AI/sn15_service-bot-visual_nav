@@ -24,6 +24,7 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("sn15_navigation_supervisor", launch_text)
         self.assertIn('DeclareLaunchArgument("enable_navigation_supervisor", default_value="True")', launch_text)
         self.assertIn("enable_navigation_supervisor", launch_text)
+        self.assertIn('"estop_on_unready_after_ready": True', launch_text)
         self.assertIn("ess_depth,\n                                    disparity_baseline_patch,\n                                    depth_scan_projector,", launch_text)
         self.assertIn(
             "coverage_velocity_smoother,\n                                    coverage_velocity_smoother_lifecycle,\n                                    static_map_server,",
@@ -50,7 +51,8 @@ class RosLaunchConfigTests(TestCase):
 
         self.assertIn("driver:", config_text)
         self.assertNotIn("camera:", config_text)
-        self.assertIn("i_usb_speed: HIGH", config_text)
+        self.assertIn("i_usb_speed: SUPER", config_text)
+        self.assertNotIn("i_usb_speed: HIGH", config_text)
         self.assertNotIn("i_usb_speed: SUPER_PLUS", config_text)
         self.assertIn("i_enable_sync: false", config_text)
         self.assertIn("i_enable_diagnostics: false", config_text)
@@ -59,6 +61,16 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("i_sync_attempts: 20", config_text)
         self.assertIn("i_acc_freq: 250", config_text)
         self.assertIn("i_gyro_freq: 250", config_text)
+
+    def test_oak_usb_monitor_is_enabled_for_runtime_superspeed_guard(self) -> None:
+        launch_text = LAUNCH_FILE.read_text()
+        setup_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "setup.py").read_text()
+
+        self.assertIn('DeclareLaunchArgument("enable_oak_usb_monitor", default_value="True")', launch_text)
+        self.assertIn('executable="sn15_oak_usb_monitor"', launch_text)
+        self.assertIn('"minimum_runtime_speed_mbps": 5000.0', launch_text)
+        self.assertIn('"enforce_estop": real_drive', launch_text)
+        self.assertIn("sn15_oak_usb_monitor = sn15_bringup.oak_usb_monitor:main", setup_text)
 
     def test_oakd_pro_active_stereo_ir_is_enabled(self) -> None:
         config_text = OAKD_CONFIG.read_text()
@@ -108,6 +120,7 @@ class RosLaunchConfigTests(TestCase):
     def test_collision_monitor_is_between_velocity_smoother_and_safety_gate(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
         nav2_text = NAV2_CONFIG.read_text()
+        controller_section = nav2_text.split("controller_server:", 1)[1].split("planner_server:", 1)[0]
 
         self.assertIn('FindPackageShare("nav2_bringup"), "launch", "navigation_launch.py"', launch_text)
         self.assertIn("collision_monitor:", nav2_text)
@@ -123,6 +136,7 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"angular_deadband_radps": 0.02', launch_text)
         self.assertIn("cmd_vel_in_topic: /cmd_vel_smoothed", nav2_text)
         self.assertIn("cmd_vel_out_topic: /sn15/collision_cmd_vel", nav2_text)
+        self.assertIn("enable_stamped_cmd_vel: false", nav2_text)
         self.assertIn("source_timeout: 0.80", nav2_text)
         self.assertIn("base_shift_correction: false", nav2_text)
         self.assertIn("FootprintStop:", nav2_text)
@@ -142,6 +156,85 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"directional_depth_trigger_consecutive_scans": 3', launch_text)
         self.assertIn('"directional_depth_release_consecutive_scans": 6', launch_text)
         self.assertIn('("obstacle_scan", "/oak/rgbd/scan")', launch_text)
+        self.assertIn('"ultrasonic_safety_enabled": True', launch_text)
+        self.assertIn('"ultrasonic_stop_distance_m": 0.52', launch_text)
+        self.assertIn('"ultrasonic_default_min_range_m": 0.03', launch_text)
+        self.assertIn('"ultrasonic_default_max_range_m": 4.0', launch_text)
+        self.assertIn('"ultrasonic_stale_blocks_forward": False', launch_text)
+        self.assertIn('("ultrasonic_front_left", "/sn15/ultrasonic/front_left")', launch_text)
+        self.assertIn('("ultrasonic_front_center", "/sn15/ultrasonic/front_center")', launch_text)
+        self.assertIn('("ultrasonic_front_right", "/sn15/ultrasonic/front_right")', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="True")', launch_text)
+        self.assertIn('DeclareLaunchArgument(\n                "ultrasonic_serial_port"', launch_text)
+        self.assertIn('executable="sn15_ultrasonic_serial_bridge"', launch_text)
+        self.assertIn("use_collision_detection: false", controller_section)
+        self.assertIn("max_allowed_time_to_collision_up_to_carrot: 0.6", controller_section)
+
+    def test_controller_uses_vslam_odometry_for_closed_loop_tracking(self) -> None:
+        nav2_text = NAV2_CONFIG.read_text()
+        controller_section = nav2_text.split("controller_server:", 1)[1].split("planner_server:", 1)[0]
+
+        self.assertIn("odom_topic: /sn15_vslam_gate/odometry", controller_section)
+
+    def test_vslam_gate_republishes_short_horizon_tf_for_nav2_message_filters(self) -> None:
+        launch_text = LAUNCH_FILE.read_text()
+        gate_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "sn15_bringup" / "vslam_gate.py").read_text()
+
+        self.assertIn('"tf_republish_period_s": 0.05', launch_text)
+        self.assertIn('"max_tf_republish_age_s": 0.75', launch_text)
+        self.assertIn('"republish_held_odometry": True', launch_text)
+        self.assertIn('"pure_rotation_max_xy_drift_m": 0.08', launch_text)
+        self.assertIn('("cmd_vel", "/sn15/safe_cmd_vel")', launch_text)
+        self.assertIn("self.create_timer(tf_republish_period_s, self._on_tf_republish_timer)", gate_text)
+        self.assertIn("self._publish_trusted_odometry_and_tf(msg, restamp=True)", gate_text)
+        self.assertIn("min(\n            float(self.get_parameter(\"max_tf_republish_age_s\").value),", gate_text)
+        self.assertIn("self.config.max_odom_age_s", gate_text)
+        self.assertIn("_suppress_pure_rotation_xy_drift", gate_text)
+        self.assertIn("suppressed_rotation_translation_count", gate_text)
+
+    def test_global_planner_uses_smac_2d_for_smoothed_followable_paths(self) -> None:
+        nav2_text = NAV2_CONFIG.read_text()
+        planner_section = nav2_text.split("planner_server:", 1)[1].split("behavior_server:", 1)[0]
+
+        self.assertIn("plugin: nav2_smac_planner::SmacPlanner2D", planner_section)
+        self.assertIn("cost_travel_multiplier: 2.0", planner_section)
+        self.assertIn("use_final_approach_orientation: false", planner_section)
+        self.assertIn("smoother:", planner_section)
+        self.assertIn("do_refinement: true", planner_section)
+        self.assertNotIn("nav2_navfn_planner::NavfnPlanner", planner_section)
+
+    def test_depth_costmaps_use_nvblox_not_raw_scan_marking(self) -> None:
+        nav2_text = NAV2_CONFIG.read_text()
+        launch_text = LAUNCH_FILE.read_text()
+
+        self.assertIn("plugins: [nvblox_layer, denoise_layer, inflation_layer]", nav2_text)
+        self.assertIn("plugins: [static_layer, denoise_layer, inflation_layer]", nav2_text)
+        self.assertIn("plugin: nvblox::nav2::NvbloxCostmapLayer", nav2_text)
+        self.assertIn("plugin: nav2_costmap_2d::DenoiseLayer", nav2_text)
+        self.assertIn('executable="sn15_depth_obstacle_scan"', launch_text)
+        self.assertIn('("obstacle_scan", "/oak/rgbd/scan")', launch_text)
+        self.assertIn("collision_monitor:", nav2_text)
+        self.assertIn("topic: /oak/rgbd/scan", nav2_text)
+        self.assertNotIn("plugin: nav2_costmap_2d::ObstacleLayer", nav2_text)
+        self.assertNotIn("observation_sources: depth_scan", nav2_text)
+        self.assertNotIn("data_type: LaserScan", nav2_text)
+        self.assertLess(
+            nav2_text.index("nvblox_layer:\n        plugin: nvblox::nav2::NvbloxCostmapLayer"),
+            nav2_text.index("denoise_layer:\n        plugin: nav2_costmap_2d::DenoiseLayer"),
+        )
+
+    def test_nav2_controller_has_explicit_checker_selection_and_transient_failure_tolerance(self) -> None:
+        nav2_text = NAV2_CONFIG.read_text()
+
+        self.assertIn("progress_checker_plugins: [progress_checker]", nav2_text)
+        self.assertIn("goal_checker_plugins: [goal_checker, precise_home_goal_checker]", nav2_text)
+        self.assertIn("failure_tolerance: 1.5", nav2_text)
+
+    def test_non_circular_robot_inflation_radius_matches_smac_recommendation(self) -> None:
+        nav2_text = NAV2_CONFIG.read_text()
+
+        self.assertGreaterEqual(nav2_text.count("inflation_radius: 0.45"), 2)
+        self.assertIn("cost_scaling_dist: 0.35", nav2_text)
 
     def test_nav2_exploration_uses_production_bt_and_unknown_aware_costmap(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
@@ -164,7 +257,9 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('("map", "/sn15/static_map")', launch_text)
         self.assertIn('executable="sn15_map_odom_anchor"', launch_text)
         self.assertIn('DeclareLaunchArgument("assume_start_at_saved_home", default_value="True")', launch_text)
+        self.assertIn('DeclareLaunchArgument("startup_pose_source", default_value="saved_home")', launch_text)
         self.assertIn('"initialize_from_persisted_map_base": assume_start_at_saved_home', launch_text)
+        self.assertIn('"startup_pose_source": startup_pose_source', launch_text)
         self.assertIn('"initialpose_topic": "/initialpose"', launch_text)
         self.assertIn('DeclareLaunchArgument("enable_robot_footprint_marker", default_value="True")', launch_text)
         self.assertIn('executable="sn15_robot_footprint_marker"', launch_text)

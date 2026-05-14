@@ -118,6 +118,53 @@ class DirectionalDepthSafetyLatchState:
     release_count: int = 0
 
 
+@dataclass(frozen=True)
+class UltrasonicReading:
+    name: str
+    range_m: float
+    min_range_m: float
+    max_range_m: float
+    age_s: float
+
+
+@dataclass(frozen=True)
+class UltrasonicSafetyConfig:
+    enabled: bool = True
+    stop_distance_m: float = 0.52
+    stale_timeout_s: float = 0.45
+    trigger_consecutive_readings: int = 2
+    release_consecutive_readings: int = 4
+    stale_blocks_forward: bool = False
+
+    def validate(self) -> None:
+        if self.stop_distance_m <= 0.0:
+            raise ValueError("stop_distance_m must be positive")
+        if self.stale_timeout_s <= 0.0:
+            raise ValueError("stale_timeout_s must be positive")
+        if self.trigger_consecutive_readings < 1:
+            raise ValueError("trigger_consecutive_readings must be >= 1")
+        if self.release_consecutive_readings < 1:
+            raise ValueError("release_consecutive_readings must be >= 1")
+
+
+@dataclass(frozen=True)
+class UltrasonicSafetyState:
+    fresh_sensor_count: int = 0
+    stale_sensor_count: int = 0
+    blocked_sensor_count: int = 0
+    min_range_m: float | None = None
+    blocked_sensors: tuple[str, ...] = ()
+    stale_sensors: tuple[str, ...] = ()
+    blocked: bool = False
+
+
+@dataclass(frozen=True)
+class UltrasonicSafetyLatchState:
+    blocked: bool = False
+    trigger_count: int = 0
+    release_count: int = 0
+
+
 def update_directional_depth_safety_latch(
     state: DirectionalDepthSafetyLatchState,
     *,
@@ -140,6 +187,74 @@ def update_directional_depth_safety_latch(
         trigger_count=0,
         release_count=release_count,
     )
+
+
+def ultrasonic_safety_state(
+    readings: list[UltrasonicReading] | tuple[UltrasonicReading, ...],
+    *,
+    expected_sensor_names: list[str] | tuple[str, ...],
+    config: UltrasonicSafetyConfig,
+) -> UltrasonicSafetyState:
+    config.validate()
+    expected = tuple(str(name) for name in expected_sensor_names)
+    seen = {reading.name for reading in readings}
+    stale = [name for name in expected if name not in seen]
+    fresh_ranges: list[float] = []
+    blocked: list[str] = []
+    for reading in readings:
+        if reading.age_s > config.stale_timeout_s:
+            stale.append(reading.name)
+            continue
+        if not math.isfinite(reading.range_m):
+            continue
+        if reading.range_m < reading.min_range_m or reading.range_m > reading.max_range_m:
+            continue
+        fresh_ranges.append(reading.range_m)
+        if reading.range_m <= config.stop_distance_m:
+            blocked.append(reading.name)
+    stale = sorted(set(stale))
+    raw_blocked = bool(blocked) or (config.stale_blocks_forward and bool(stale))
+    return UltrasonicSafetyState(
+        fresh_sensor_count=len(fresh_ranges),
+        stale_sensor_count=len(stale),
+        blocked_sensor_count=len(blocked),
+        min_range_m=min(fresh_ranges) if fresh_ranges else None,
+        blocked_sensors=tuple(sorted(blocked)),
+        stale_sensors=tuple(stale),
+        blocked=raw_blocked,
+    )
+
+
+def update_ultrasonic_safety_latch(
+    state: UltrasonicSafetyLatchState,
+    *,
+    raw_blocked: bool,
+    config: UltrasonicSafetyConfig,
+) -> UltrasonicSafetyLatchState:
+    config.validate()
+    if raw_blocked:
+        trigger_count = state.trigger_count + 1
+        blocked = state.blocked or trigger_count >= config.trigger_consecutive_readings
+        return UltrasonicSafetyLatchState(blocked=blocked, trigger_count=trigger_count, release_count=0)
+    release_count = state.release_count + 1
+    blocked = state.blocked and release_count < config.release_consecutive_readings
+    return UltrasonicSafetyLatchState(blocked=blocked, trigger_count=0, release_count=release_count)
+
+
+def apply_ultrasonic_safety(
+    linear_x: float,
+    angular_z: float,
+    *,
+    ultrasonic_state: UltrasonicSafetyState | None,
+    latched_blocked: bool,
+    config: UltrasonicSafetyConfig,
+) -> tuple[float, float, bool]:
+    config.validate()
+    if not config.enabled or ultrasonic_state is None or not latched_blocked:
+        return linear_x, angular_z, False
+    if linear_x > 0.0:
+        return 0.0, 0.0, True
+    return linear_x, angular_z, False
 
 
 def scan_directional_depth_safety_state(

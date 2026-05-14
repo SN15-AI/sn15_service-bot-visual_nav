@@ -17,8 +17,10 @@
           </RecoveryNode>
         </RateController>
         <RecoveryNode number_of_retries="2" name="FollowPath">
-          <GoalCheckerSelector selected_goal_checker="{selected_goal_checker}" default_goal_checker="goal_checker" topic_name="goal_checker_selector"/>
-          <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="{selected_goal_checker}"/>
+          <Sequence name="SelectGoalCheckerAndFollowPath">
+            <GoalCheckerSelector selected_goal_checker="{selected_goal_checker}" default_goal_checker="goal_checker" topic_name="goal_checker_selector"/>
+            <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="{selected_goal_checker}"/>
+          </Sequence>
           <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
         </RecoveryNode>
       </PipelineSequence>

@@ -11,13 +11,19 @@ from sn15_bringup.safety_gate_core import (
     DirectionalDepthSafetyConfig,
     DirectionalDepthSafetyLatchConfig,
     DirectionalDepthSafetyLatchState,
+    UltrasonicReading,
+    UltrasonicSafetyConfig,
+    UltrasonicSafetyLatchState,
     apply_motion_deadband,
     apply_directional_depth_safety,
+    apply_ultrasonic_safety,
     clamp_linear_velocity,
     clamp_velocity,
     scan_directional_depth_safety_state,
     SafetyGateConfig,
+    ultrasonic_safety_state,
     update_directional_depth_safety_latch,
+    update_ultrasonic_safety_latch,
 )
 
 
@@ -198,6 +204,62 @@ class SafetyGateCoreTests(TestCase):
             ),
             (0.08, 0.0, False),
         )
+
+    def test_ultrasonic_safety_blocks_forward_but_allows_reverse_escape(self) -> None:
+        config = UltrasonicSafetyConfig(stop_distance_m=0.52)
+        state = ultrasonic_safety_state(
+            (
+                UltrasonicReading("front_left", 1.0, 0.03, 4.0, 0.01),
+                UltrasonicReading("front_center", 0.31, 0.03, 4.0, 0.01),
+                UltrasonicReading("front_right", 0.9, 0.03, 4.0, 0.01),
+            ),
+            expected_sensor_names=("front_left", "front_center", "front_right"),
+            config=config,
+        )
+
+        self.assertTrue(state.blocked)
+        self.assertEqual(state.blocked_sensors, ("front_center",))
+        self.assertEqual(apply_ultrasonic_safety(0.08, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_ultrasonic_safety(-0.04, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (-0.04, 0.0, False))
+
+    def test_ultrasonic_safety_ignores_invalid_and_reports_stale_sensors(self) -> None:
+        config = UltrasonicSafetyConfig(stop_distance_m=0.52, stale_timeout_s=0.45)
+        state = ultrasonic_safety_state(
+            (
+                UltrasonicReading("front_left", 0.02, 0.03, 4.0, 0.01),
+                UltrasonicReading("front_center", 0.40, 0.03, 4.0, 0.80),
+            ),
+            expected_sensor_names=("front_left", "front_center", "front_right"),
+            config=config,
+        )
+
+        self.assertFalse(state.blocked)
+        self.assertEqual(state.fresh_sensor_count, 0)
+        self.assertEqual(state.stale_sensors, ("front_center", "front_right"))
+
+    def test_ultrasonic_stale_can_be_configured_fail_closed(self) -> None:
+        config = UltrasonicSafetyConfig(stale_blocks_forward=True)
+        state = ultrasonic_safety_state(
+            (),
+            expected_sensor_names=("front_left", "front_center", "front_right"),
+            config=config,
+        )
+
+        self.assertTrue(state.blocked)
+        self.assertEqual(state.stale_sensor_count, 3)
+
+    def test_ultrasonic_latch_requires_consecutive_blocked_and_clear_readings(self) -> None:
+        config = UltrasonicSafetyConfig(trigger_consecutive_readings=2, release_consecutive_readings=2)
+        state = UltrasonicSafetyLatchState()
+
+        state = update_ultrasonic_safety_latch(state, raw_blocked=True, config=config)
+        self.assertFalse(state.blocked)
+        state = update_ultrasonic_safety_latch(state, raw_blocked=True, config=config)
+        self.assertTrue(state.blocked)
+        state = update_ultrasonic_safety_latch(state, raw_blocked=False, config=config)
+        self.assertTrue(state.blocked)
+        state = update_ultrasonic_safety_latch(state, raw_blocked=False, config=config)
+        self.assertFalse(state.blocked)
 
     def test_navigation_behavior_trees_do_not_spin_in_place_for_recovery(self) -> None:
         tree_dir = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "behavior_trees"

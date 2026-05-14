@@ -58,6 +58,8 @@ setup(
             "sn15_home_navigator = sn15_bringup.home_navigator:main",
             "sn15_map_odom_anchor = sn15_bringup.map_odom_anchor:main",
             "sn15_robot_footprint_marker = sn15_bringup.robot_footprint_marker:main",
+            "sn15_oak_usb_monitor = sn15_bringup.oak_usb_monitor:main",
+            "sn15_ultrasonic_serial_bridge = sn15_bringup.ultrasonic_serial_bridge:main",
         ],
     },
 )

@@ -4,11 +4,11 @@
   "label": "home",
   "map_yaml": "vijayawada_office_keepout_mask.yaml",
   "pose": {
-    "x_m": 1.6335757370800308,
-    "y_m": 2.543245222749916,
-    "yaw_deg": 0.0425824242051879,
-    "yaw_rad": 0.0007432035058614582
+    "x_m": 1.662876030560813,
+    "y_m": 2.722550231246992,
+    "yaw_deg": -0.8984357241317474,
+    "yaw_rad": -0.015680661503638466
   },
   "source": "sn15_map_odom_anchor_save_current_pose_as_home",
-  "updated_at": "2026-05-13T23:41:22+05:30"
+  "updated_at": "2026-05-14T09:22:56+05:30"
 }

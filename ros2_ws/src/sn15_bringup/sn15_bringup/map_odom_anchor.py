@@ -25,6 +25,33 @@ from sn15_bringup.map_odom_anchor_core import (
 )
 
 
+def startup_pose_source_order(startup_pose_source: str, *, saved_home_defines_odom_origin: bool) -> list[str]:
+    value = startup_pose_source.strip().lower()
+    aliases = {
+        "home": "saved_home",
+        "saved-home": "saved_home",
+        "saved_home": "saved_home",
+        "last_known": "current_pose",
+        "last-known": "current_pose",
+        "current": "current_pose",
+        "current_pose": "current_pose",
+        "anchor": "map_odom_anchor",
+        "map_odom": "map_odom_anchor",
+        "map_odom_anchor": "map_odom_anchor",
+    }
+    if value in {"", "auto"}:
+        value = "saved_home" if saved_home_defines_odom_origin else "current_pose"
+    primary = aliases.get(value, value)
+    fallback = ["saved_home", "current_pose", "map_odom_anchor"]
+    ordered = [primary]
+    ordered.extend(source for source in fallback if source not in ordered)
+    return ordered
+
+
+def persisted_pose_defines_odom_origin(source_kind: str | None, *, saved_home_defines_odom_origin: bool) -> bool:
+    return bool(saved_home_defines_odom_origin and source_kind == "saved_home")
+
+
 class MapOdomAnchor(Node):
     def __init__(self) -> None:
         super().__init__("sn15_map_odom_anchor")
@@ -49,6 +76,7 @@ class MapOdomAnchor(Node):
         self.declare_parameter("max_map_pose_jump_without_initialpose_m", 0.35)
         self.declare_parameter("load_persisted_transform", False)
         self.declare_parameter("initialize_from_persisted_map_base", True)
+        self.declare_parameter("startup_pose_source", "saved_home")
         self.declare_parameter("publish_identity_until_initialized", True)
         self.declare_parameter("reject_initialpose_in_nonfree_map_cell", True)
         self.declare_parameter("occupied_cell_threshold", 65)
@@ -72,6 +100,7 @@ class MapOdomAnchor(Node):
         self._initialize_from_persisted_map_base = bool(
             self.get_parameter("initialize_from_persisted_map_base").value
         )
+        self._startup_pose_source = str(self.get_parameter("startup_pose_source").value)
         self._publish_identity_until_initialized = bool(self.get_parameter("publish_identity_until_initialized").value)
         self._reject_nonfree_initialpose = bool(self.get_parameter("reject_initialpose_in_nonfree_map_cell").value)
         self._occupied_cell_threshold = int(self.get_parameter("occupied_cell_threshold").value)
@@ -266,6 +295,7 @@ class MapOdomAnchor(Node):
             "persisted_map_base_available": self._persisted_map_base is not None,
             "persisted_map_base_source": self._persisted_map_base_source,
             "persisted_map_base_source_kind": self._persisted_map_base_source_kind,
+            "startup_pose_source": self._startup_pose_source,
             "saved_home_defines_odom_origin": self._saved_home_defines_odom_origin,
             "current_pose_path": str(self._current_pose_path),
             "traversed_path_path": str(self._traversed_path_path),
@@ -346,16 +376,36 @@ class MapOdomAnchor(Node):
             return None
 
     def _load_persisted_map_base(self) -> Pose2D | None:
-        current_pose = self._load_pose_file(self._current_pose_path, "current pose")
-        if current_pose is not None:
-            self._persisted_map_base_source = str(self._current_pose_path)
-            self._persisted_map_base_source_kind = "current_pose"
-            return current_pose
-        home_pose = self._load_home_map_base()
-        if home_pose is not None:
-            self._persisted_map_base_source = str(self._home_pose_path)
-            self._persisted_map_base_source_kind = "saved_home"
-            return home_pose
+        for source in self._startup_pose_source_order():
+            if source == "saved_home":
+                home_pose = self._load_home_map_base()
+                if home_pose is not None:
+                    self._persisted_map_base_source = str(self._home_pose_path)
+                    self._persisted_map_base_source_kind = "saved_home"
+                    return home_pose
+                continue
+            if source == "current_pose":
+                current_pose = self._load_pose_file(self._current_pose_path, "current pose")
+                if current_pose is not None:
+                    self._persisted_map_base_source = str(self._current_pose_path)
+                    self._persisted_map_base_source_kind = "current_pose"
+                    return current_pose
+                continue
+            if source == "map_odom_anchor":
+                map_base = self._load_map_base_from_anchor_file()
+                if map_base is not None:
+                    return map_base
+                continue
+            self.get_logger().warn(f"ignoring unknown startup pose source: {source}")
+        return None
+
+    def _startup_pose_source_order(self) -> list[str]:
+        return startup_pose_source_order(
+            self._startup_pose_source,
+            saved_home_defines_odom_origin=self._saved_home_defines_odom_origin,
+        )
+
+    def _load_map_base_from_anchor_file(self) -> Pose2D | None:
         if not str(self._persist_path) or not self._persist_path.exists():
             return None
         try:
@@ -400,7 +450,10 @@ class MapOdomAnchor(Node):
                 )
                 self._persisted_map_base = None
                 return
-        if self._persisted_map_base_source_kind in {"current_pose", "saved_home"} and self._saved_home_defines_odom_origin:
+        if persisted_pose_defines_odom_origin(
+            self._persisted_map_base_source_kind,
+            saved_home_defines_odom_origin=self._saved_home_defines_odom_origin,
+        ):
             self._map_odom = Transform2D(
                 self._persisted_map_base.x,
                 self._persisted_map_base.y,

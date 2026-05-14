@@ -10,6 +10,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import Range
 from std_msgs.msg import Bool
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
@@ -20,12 +21,19 @@ from sn15_bringup.safety_gate_core import (
     DirectionalDepthSafetyLatchState,
     DirectionalDepthSafetyState,
     SafetyGateConfig,
+    UltrasonicReading,
+    UltrasonicSafetyConfig,
+    UltrasonicSafetyLatchState,
+    UltrasonicSafetyState,
     apply_motion_deadband,
     apply_directional_depth_safety,
+    apply_ultrasonic_safety,
     clamp_linear_velocity,
     clamp_velocity,
     scan_directional_depth_safety_state,
+    ultrasonic_safety_state,
     update_directional_depth_safety_latch,
+    update_ultrasonic_safety_latch,
 )
 
 
@@ -53,6 +61,14 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("directional_depth_block_turning_when_front_blocked", True)
         self.declare_parameter("directional_depth_trigger_consecutive_scans", 3)
         self.declare_parameter("directional_depth_release_consecutive_scans", 6)
+        self.declare_parameter("ultrasonic_safety_enabled", True)
+        self.declare_parameter("ultrasonic_stop_distance_m", 0.52)
+        self.declare_parameter("ultrasonic_default_min_range_m", 0.03)
+        self.declare_parameter("ultrasonic_default_max_range_m", 4.0)
+        self.declare_parameter("ultrasonic_stale_timeout_s", 0.45)
+        self.declare_parameter("ultrasonic_stale_blocks_forward", False)
+        self.declare_parameter("ultrasonic_trigger_consecutive_readings", 2)
+        self.declare_parameter("ultrasonic_release_consecutive_readings", 4)
         self.config = SafetyGateConfig(
             watchdog_timeout_s=float(self.get_parameter("watchdog_timeout_s").value),
             zero_publish_period_s=float(self.get_parameter("zero_publish_period_s").value),
@@ -85,6 +101,15 @@ class SafetyCmdVelGate(Node):
             release_consecutive_scans=int(self.get_parameter("directional_depth_release_consecutive_scans").value),
         )
         self.depth_latch_config.validate()
+        self.ultrasonic_config = UltrasonicSafetyConfig(
+            enabled=bool(self.get_parameter("ultrasonic_safety_enabled").value),
+            stop_distance_m=float(self.get_parameter("ultrasonic_stop_distance_m").value),
+            stale_timeout_s=float(self.get_parameter("ultrasonic_stale_timeout_s").value),
+            stale_blocks_forward=bool(self.get_parameter("ultrasonic_stale_blocks_forward").value),
+            trigger_consecutive_readings=int(self.get_parameter("ultrasonic_trigger_consecutive_readings").value),
+            release_consecutive_readings=int(self.get_parameter("ultrasonic_release_consecutive_readings").value),
+        )
+        self.ultrasonic_config.validate()
         self._estopped = False
         self._estop_reason = ""
         self._last_input_s: float | None = None
@@ -95,12 +120,18 @@ class SafetyCmdVelGate(Node):
         self._vslam_reason = "VSLAM gate has not published health"
         self._depth_state: DirectionalDepthSafetyState | None = None
         self._depth_latch = DirectionalDepthSafetyLatchState()
+        self._ultrasonic_state: UltrasonicSafetyState | None = None
+        self._ultrasonic_latch = UltrasonicSafetyLatchState()
+        self._ultrasonic_readings: dict[str, tuple[UltrasonicReading, float]] = {}
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
         state_qos = QoSProfile(depth=1)
         state_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
         self._state_pub = self.create_publisher(String, "~/state", state_qos)
         self._cmd_sub = self.create_subscription(Twist, "cmd_vel_in", self._on_cmd_vel, 10)
         self._scan_sub = self.create_subscription(LaserScan, "obstacle_scan", self._on_obstacle_scan, qos_profile_sensor_data)
+        self.create_subscription(Range, "ultrasonic_front_left", lambda msg: self._on_ultrasonic_range("front_left", msg), qos_profile_sensor_data)
+        self.create_subscription(Range, "ultrasonic_front_center", lambda msg: self._on_ultrasonic_range("front_center", msg), qos_profile_sensor_data)
+        self.create_subscription(Range, "ultrasonic_front_right", lambda msg: self._on_ultrasonic_range("front_right", msg), qos_profile_sensor_data)
         self._estop_sub = self.create_subscription(Bool, "~/estop_cmd", self._on_estop_cmd, 10)
         self._reset_sub = self.create_subscription(Bool, "~/reset_cmd", self._on_reset_cmd, 10)
         self._vslam_health_sub = self.create_subscription(String, "/sn15_vslam_gate/health", self._on_vslam_health, state_qos)
@@ -129,6 +160,14 @@ class SafetyCmdVelGate(Node):
             config=self.depth_config,
             front_blocked_override=self._depth_latch.blocked if self._depth_state is not None else None,
         )
+        self._refresh_ultrasonic_state()
+        limited.linear.x, limited.angular.z, ultrasonic_blocked = apply_ultrasonic_safety(
+            float(limited.linear.x),
+            float(limited.angular.z),
+            ultrasonic_state=self._ultrasonic_state,
+            latched_blocked=self._ultrasonic_latch.blocked,
+            config=self.ultrasonic_config,
+        )
         limited.linear.x, limited.angular.z = apply_motion_deadband(
             float(limited.linear.x),
             float(limited.angular.z),
@@ -150,14 +189,29 @@ class SafetyCmdVelGate(Node):
                 "front_depth_trigger_count": self._depth_latch.trigger_count,
                 "front_depth_release_count": self._depth_latch.release_count,
             }
+        ultrasonic_fields: dict[str, object] = {}
+        if self._ultrasonic_state is not None:
+            ultrasonic_fields = {
+                "ultrasonic_min_m": self._ultrasonic_state.min_range_m,
+                "ultrasonic_fresh_sensor_count": self._ultrasonic_state.fresh_sensor_count,
+                "ultrasonic_stale_sensor_count": self._ultrasonic_state.stale_sensor_count,
+                "ultrasonic_blocked_sensor_count": self._ultrasonic_state.blocked_sensor_count,
+                "ultrasonic_blocked_sensors": list(self._ultrasonic_state.blocked_sensors),
+                "ultrasonic_stale_sensors": list(self._ultrasonic_state.stale_sensors),
+                "raw_ultrasonic_blocked": self._ultrasonic_state.blocked,
+                "latched_ultrasonic_blocked": self._ultrasonic_latch.blocked,
+                "ultrasonic_trigger_count": self._ultrasonic_latch.trigger_count,
+                "ultrasonic_release_count": self._ultrasonic_latch.release_count,
+            }
         self._publish_state(
-            "directional_depth_blocked" if depth_blocked else "forwarded",
+            "ultrasonic_blocked" if ultrasonic_blocked else "directional_depth_blocked" if depth_blocked else "forwarded",
             linear_x=limited.linear.x,
             angular_z=limited.angular.z,
             raw_linear_x=msg.linear.x,
             raw_angular_z=msg.angular.z,
             clamped=limited.linear.x != msg.linear.x or limited.angular.z != msg.angular.z,
             **depth_fields,
+            **ultrasonic_fields,
         )
 
     def _on_obstacle_scan(self, msg: LaserScan) -> None:
@@ -173,6 +227,52 @@ class SafetyCmdVelGate(Node):
             self._depth_latch,
             raw_blocked=self._depth_state.front_blocked,
             config=self.depth_latch_config,
+        )
+
+    def _on_ultrasonic_range(self, name: str, msg: Range) -> None:
+        min_range_m = float(msg.min_range)
+        max_range_m = float(msg.max_range)
+        default_min_range_m = float(self.get_parameter("ultrasonic_default_min_range_m").value)
+        default_max_range_m = float(self.get_parameter("ultrasonic_default_max_range_m").value)
+        if min_range_m <= 0.0:
+            min_range_m = default_min_range_m
+        if max_range_m <= min_range_m:
+            max_range_m = default_max_range_m
+        self._ultrasonic_readings[name] = (
+            UltrasonicReading(
+                name=name,
+                range_m=float(msg.range),
+                min_range_m=min_range_m,
+                max_range_m=max_range_m,
+                age_s=0.0,
+            ),
+            monotonic(),
+        )
+        self._refresh_ultrasonic_state()
+
+    def _refresh_ultrasonic_state(self) -> None:
+        now_s = monotonic()
+        readings: list[UltrasonicReading] = []
+        for name, (reading, received_s) in self._ultrasonic_readings.items():
+            age_s = max(0.0, now_s - received_s)
+            readings.append(
+                UltrasonicReading(
+                    name=name,
+                    range_m=reading.range_m,
+                    min_range_m=reading.min_range_m,
+                    max_range_m=reading.max_range_m,
+                    age_s=age_s,
+                )
+            )
+        self._ultrasonic_state = ultrasonic_safety_state(
+            tuple(readings),
+            expected_sensor_names=("front_left", "front_center", "front_right"),
+            config=self.ultrasonic_config,
+        )
+        self._ultrasonic_latch = update_ultrasonic_safety_latch(
+            self._ultrasonic_latch,
+            raw_blocked=self._ultrasonic_state.blocked,
+            config=self.ultrasonic_config,
         )
 
     def _on_timer(self) -> None:

@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import json
+from threading import Thread
+from time import monotonic, sleep
+from typing import Any
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Range
+from std_msgs.msg import String
+
+from sn15_bringup.ultrasonic_serial_bridge_core import (
+    UltrasonicSerialConfig,
+    clamp_range_for_message,
+    parse_ultrasonic_csv_line,
+)
+
+try:
+    import serial
+except ImportError:  # pragma: no cover - handled at runtime on robot
+    serial = None
+
+
+class UltrasonicSerialBridge(Node):
+    def __init__(self) -> None:
+        super().__init__("sn15_ultrasonic_serial_bridge")
+        self.declare_parameter(
+            "port",
+            "/dev/serial/by-id/usb-Waveshare_RP2040_Zero_E6635C469F6E1628-if00",
+        )
+        self.declare_parameter("baud", 115200)
+        self.declare_parameter("read_timeout_s", 0.2)
+        self.declare_parameter("reconnect_delay_s", 1.0)
+        self.declare_parameter("min_range_m", 0.03)
+        self.declare_parameter("max_range_m", 4.0)
+        self.declare_parameter("field_of_view_rad", 0.52)
+        self.declare_parameter("frame_prefix", "sn15_ultrasonic_")
+        self.declare_parameter("state_publish_period_s", 1.0)
+        self.config = UltrasonicSerialConfig(
+            min_range_m=float(self.get_parameter("min_range_m").value),
+            max_range_m=float(self.get_parameter("max_range_m").value),
+            field_of_view_rad=float(self.get_parameter("field_of_view_rad").value),
+        )
+        self.config.validate()
+        self._range_pubs = {
+            name: self.create_publisher(Range, f"/sn15/ultrasonic/{name}", qos_profile_sensor_data)
+            for name in self.config.sensor_names
+        }
+        self._state_pub = self.create_publisher(String, "~/state", 10)
+        self._running = True
+        self._lines_received = 0
+        self._valid_samples = 0
+        self._invalid_lines = 0
+        self._last_valid_wall_s: float | None = None
+        self._last_error = ""
+        self._last_state_publish_s = 0.0
+        self._thread = Thread(target=self._serial_loop, name="sn15_ultrasonic_serial", daemon=True)
+        self._thread.start()
+        self.create_timer(float(self.get_parameter("state_publish_period_s").value), self._publish_state)
+        self.get_logger().info(
+            f"SN15 ultrasonic serial bridge reading {self.get_parameter('port').value} "
+            f"at {self.get_parameter('baud').value} baud"
+        )
+
+    def destroy_node(self) -> bool:
+        self._running = False
+        if self._thread.is_alive():
+            self._thread.join(timeout=2.0)
+        return super().destroy_node()
+
+    def _serial_loop(self) -> None:
+        if serial is None:
+            self._last_error = "pyserial is not installed"
+            self.get_logger().error(self._last_error)
+            return
+        port = str(self.get_parameter("port").value)
+        baud = int(self.get_parameter("baud").value)
+        timeout_s = float(self.get_parameter("read_timeout_s").value)
+        reconnect_delay_s = float(self.get_parameter("reconnect_delay_s").value)
+        while self._running:
+            try:
+                with serial.Serial(port=port, baudrate=baud, timeout=timeout_s) as handle:
+                    self._last_error = ""
+                    while self._running:
+                        raw = handle.readline()
+                        if not raw:
+                            continue
+                        self._handle_line(raw.decode("utf-8", "replace"))
+            except Exception as exc:
+                self._last_error = str(exc)
+                self.get_logger().warn(f"ultrasonic serial read failed: {exc}")
+                sleep(reconnect_delay_s)
+
+    def _handle_line(self, line: str) -> None:
+        self._lines_received += 1
+        values = parse_ultrasonic_csv_line(line, config=self.config)
+        if values is None:
+            self._invalid_lines += 1
+            return
+        self._valid_samples += 1
+        self._last_valid_wall_s = monotonic()
+        stamp = self.get_clock().now().to_msg()
+        for name, value_m in zip(self.config.sensor_names, values, strict=True):
+            msg = Range()
+            msg.header.stamp = stamp
+            msg.header.frame_id = f"{self.get_parameter('frame_prefix').value}{name}"
+            msg.radiation_type = Range.ULTRASOUND
+            msg.field_of_view = self.config.field_of_view_rad
+            msg.min_range = self.config.min_range_m
+            msg.max_range = self.config.max_range_m
+            msg.range = clamp_range_for_message(value_m, config=self.config)
+            self._range_pubs[name].publish(msg)
+
+    def _publish_state(self) -> None:
+        now_s = monotonic()
+        age_s = None if self._last_valid_wall_s is None else now_s - self._last_valid_wall_s
+        payload: dict[str, Any] = {
+            "port": str(self.get_parameter("port").value),
+            "baud": int(self.get_parameter("baud").value),
+            "lines_received": self._lines_received,
+            "valid_samples": self._valid_samples,
+            "invalid_lines": self._invalid_lines,
+            "last_valid_age_s": age_s,
+            "last_error": self._last_error,
+            "ready": age_s is not None and age_s <= 1.0 and not self._last_error,
+        }
+        self._last_state_publish_s = now_s
+        self._state_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
+
+
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
+    node = UltrasonicSerialBridge()
+    try:
+        rclpy.spin(node)
+    except (ExternalShutdownException, KeyboardInterrupt):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()

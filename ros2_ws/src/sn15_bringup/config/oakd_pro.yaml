@@ -2,7 +2,7 @@
   ros__parameters:
     driver:
       i_pipeline_type: depth
-      i_usb_speed: HIGH
+      i_usb_speed: SUPER
       i_enable_ir: true
       r_laser_dot_intensity: 0.4
       r_floodlight_intensity: 0.0

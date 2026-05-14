@@ -50,6 +50,7 @@ def generate_launch_description() -> LaunchDescription:
     nav2_params = LaunchConfiguration("nav2_params")
     use_nav2 = LaunchConfiguration("use_nav2")
     real_drive = LaunchConfiguration("real_drive")
+    enable_oak_usb_monitor = LaunchConfiguration("enable_oak_usb_monitor")
     arm_token = LaunchConfiguration("arm_token")
     drive_confirm = LaunchConfiguration("drive_confirm")
     enable_round_trip_mission = LaunchConfiguration("enable_round_trip_mission")
@@ -85,6 +86,7 @@ def generate_launch_description() -> LaunchDescription:
     static_map_yaml = LaunchConfiguration("static_map_yaml")
     enable_map_odom_anchor = LaunchConfiguration("enable_map_odom_anchor")
     map_odom_anchor_path = LaunchConfiguration("map_odom_anchor_path")
+    startup_pose_source = LaunchConfiguration("startup_pose_source")
     assume_start_at_saved_home = LaunchConfiguration("assume_start_at_saved_home")
     enable_robot_footprint_marker = LaunchConfiguration("enable_robot_footprint_marker")
     enable_rviz_teleop = LaunchConfiguration("enable_rviz_teleop")
@@ -98,6 +100,8 @@ def generate_launch_description() -> LaunchDescription:
     manual_teleop_command_timeout_s = LaunchConfiguration("manual_teleop_command_timeout_s")
     safety_gate_cmd_vel_in_topic = LaunchConfiguration("safety_gate_cmd_vel_in_topic")
     safety_enforce_vslam_health = LaunchConfiguration("safety_enforce_vslam_health")
+    enable_ultrasonic_serial_bridge = LaunchConfiguration("enable_ultrasonic_serial_bridge")
+    ultrasonic_serial_port = LaunchConfiguration("ultrasonic_serial_port")
     enable_nvblox_perception = LaunchConfiguration("enable_nvblox_perception")
     nvblox_params = LaunchConfiguration("nvblox_params")
     enable_ess_depth = LaunchConfiguration("enable_ess_depth")
@@ -225,11 +229,19 @@ def generate_launch_description() -> LaunchDescription:
                 "max_valid_angular_speed_radps": 1.5,
                 "max_valid_position_jump_m": 0.35,
                 "health_period_s": 0.1,
+                "tf_republish_period_s": 0.05,
+                "max_tf_republish_age_s": 0.75,
+                "republish_held_odometry": True,
+                "motion_command_timeout_s": 0.50,
+                "pure_rotation_linear_epsilon_mps": 0.02,
+                "pure_rotation_angular_min_radps": 0.04,
+                "pure_rotation_max_xy_drift_m": 0.08,
             }
         ],
         remappings=[
             ("raw_odometry", "/visual_slam/tracking/odometry"),
             ("status", "/visual_slam/status"),
+            ("cmd_vel", "/sn15/safe_cmd_vel"),
             ("odometry", "/sn15_vslam_gate/odometry"),
             ("health", "/sn15_vslam_gate/health"),
         ],
@@ -469,6 +481,7 @@ def generate_launch_description() -> LaunchDescription:
                 "max_map_pose_jump_without_initialpose_m": 0.35,
                 "load_persisted_transform": False,
                 "initialize_from_persisted_map_base": assume_start_at_saved_home,
+                "startup_pose_source": startup_pose_source,
                 "saved_home_defines_odom_origin": True,
                 "publish_identity_until_initialized": False,
                 "reject_initialpose_in_nonfree_map_cell": True,
@@ -537,6 +550,12 @@ def generate_launch_description() -> LaunchDescription:
                 "current_pose_topic": "/sn15_map_odom_anchor/state",
                 "cmd_vel_topic": "/cmd_vel_nav",
                 "current_pose_timeout_s": 1.5,
+                "local_pose_align_enabled": True,
+                "local_pose_align_max_distance_m": 0.85,
+                "nav2_home_progress_watchdog_enabled": True,
+                "nav2_home_no_progress_timeout_s": 6.0,
+                "nav2_home_min_progress_m": 0.05,
+                "nav2_home_max_distance_growth_m": 0.35,
                 "local_yaw_align_enabled": True,
                 "local_yaw_align_xy_tolerance_m": 0.08,
                 "local_yaw_align_yaw_tolerance_rad": 0.04,
@@ -546,9 +565,13 @@ def generate_launch_description() -> LaunchDescription:
                 "local_yaw_align_no_progress_timeout_s": 3.0,
                 "local_yaw_align_min_progress_rad": 0.03,
                 "local_yaw_align_max_map_drift_m": 0.75,
+                "local_pose_align_min_duration_s": 25.0,
+                "local_pose_align_max_duration_s": 90.0,
+                "local_pose_align_duration_margin_s": 8.0,
+                "local_pose_align_max_pose_jump_m": 0.35,
                 "local_pose_align_xy_goal_tolerance_m": 0.08,
                 "local_pose_align_heading_gate_rad": 0.35,
-                "local_pose_align_rotate_only_heading_rad": 1.20,
+                "local_pose_align_rotate_only_heading_rad": 0.70,
                 "local_pose_align_max_linear_mps": 0.08,
                 "local_pose_align_min_linear_mps": 0.025,
                 "stop_services": [
@@ -754,12 +777,57 @@ def generate_launch_description() -> LaunchDescription:
                 "directional_depth_block_turning_when_front_blocked": True,
                 "directional_depth_trigger_consecutive_scans": 3,
                 "directional_depth_release_consecutive_scans": 6,
+                "ultrasonic_safety_enabled": True,
+                "ultrasonic_stop_distance_m": 0.52,
+                "ultrasonic_default_min_range_m": 0.03,
+                "ultrasonic_default_max_range_m": 4.0,
+                "ultrasonic_stale_timeout_s": 0.45,
+                "ultrasonic_stale_blocks_forward": False,
+                "ultrasonic_trigger_consecutive_readings": 2,
+                "ultrasonic_release_consecutive_readings": 4,
             }
         ],
         remappings=[
             ("cmd_vel_in", safety_gate_cmd_vel_in_topic),
             ("cmd_vel_out", "/sn15/safe_cmd_vel"),
             ("obstacle_scan", "/oak/rgbd/scan"),
+            ("ultrasonic_front_left", "/sn15/ultrasonic/front_left"),
+            ("ultrasonic_front_center", "/sn15/ultrasonic/front_center"),
+            ("ultrasonic_front_right", "/sn15/ultrasonic/front_right"),
+        ],
+    )
+
+    ultrasonic_serial_bridge = Node(
+        package="sn15_bringup",
+        executable="sn15_ultrasonic_serial_bridge",
+        name="sn15_ultrasonic_serial_bridge",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_ultrasonic_serial_bridge, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "port": ultrasonic_serial_port,
+                "baud": 115200,
+                "min_range_m": 0.03,
+                "max_range_m": 4.0,
+                "field_of_view_rad": 0.52,
+            }
+        ],
+    )
+
+    oak_usb_monitor = Node(
+        package="sn15_bringup",
+        executable="sn15_oak_usb_monitor",
+        name="sn15_oak_usb_monitor",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_oak_usb_monitor, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "minimum_runtime_speed_mbps": 5000.0,
+                "startup_grace_s": 12.0,
+                "enforce_estop": real_drive,
+                "estop_service": "/sn15_safety_gate/estop",
+                "publish_period_s": 1.0,
+            }
         ],
     )
 
@@ -887,7 +955,7 @@ def generate_launch_description() -> LaunchDescription:
                 "perception_type": navigation_perception_type,
                 "costmap_timeout_s": 1.5,
                 "require_costmap": True,
-                "estop_on_unready_after_ready": False,
+                "estop_on_unready_after_ready": True,
                 "period_s": 0.2,
                 "state_publish_period_s": 0.5,
             }
@@ -1053,6 +1121,7 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument("use_nav2", default_value="False"),
             DeclareLaunchArgument("real_drive", default_value="False"),
+            DeclareLaunchArgument("enable_oak_usb_monitor", default_value="True"),
             DeclareLaunchArgument("arm_token", default_value=""),
             DeclareLaunchArgument("drive_confirm", default_value=""),
             DeclareLaunchArgument("enable_round_trip_mission", default_value="False"),
@@ -1109,6 +1178,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_static_map_server", default_value="True"),
             DeclareLaunchArgument("enable_map_odom_anchor", default_value="True"),
             DeclareLaunchArgument("assume_start_at_saved_home", default_value="True"),
+            DeclareLaunchArgument("startup_pose_source", default_value="saved_home"),
             DeclareLaunchArgument("enable_robot_footprint_marker", default_value="True"),
             DeclareLaunchArgument(
                 "map_odom_anchor_path",
@@ -1168,6 +1238,11 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
             DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/collision_cmd_vel"),
             DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True"),
+            DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="True"),
+            DeclareLaunchArgument(
+                "ultrasonic_serial_port",
+                default_value="/dev/serial/by-id/usb-Waveshare_RP2040_Zero_E6635C469F6E1628-if00",
+            ),
             DeclareLaunchArgument("enable_nvblox_perception", default_value="True"),
             DeclareLaunchArgument(
                 "nvblox_params",
@@ -1175,6 +1250,7 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument("require_cuda", default_value="True"),
             OpaqueFunction(function=_cuda_preflight),
+            ultrasonic_serial_bridge,
             safety_gate,
             drive_bridge,
             TimerAction(
@@ -1203,6 +1279,7 @@ def generate_launch_description() -> LaunchDescription:
                                     left_ess_camera_info_sanitizer,
                                     right_ess_camera_info_sanitizer,
                                     ess_stereo_timestamp_sync,
+                                    oak_usb_monitor,
                                     ess_depth,
                                     disparity_baseline_patch,
                                     depth_scan_projector,

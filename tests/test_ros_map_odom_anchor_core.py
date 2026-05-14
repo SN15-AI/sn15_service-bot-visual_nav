@@ -1,6 +1,7 @@
 from math import pi
 from unittest import TestCase
 
+from sn15_bringup.map_odom_anchor import persisted_pose_defines_odom_origin, startup_pose_source_order
 from sn15_bringup.map_odom_anchor_core import (
     Pose2D,
     Transform2D,
@@ -32,3 +33,31 @@ class MapOdomAnchorCoreTests(TestCase):
         self.assertAlmostEqual(identity.x, 0.0)
         self.assertAlmostEqual(identity.y, 0.0)
         self.assertAlmostEqual(identity.yaw, 0.0)
+
+    def test_startup_pose_source_prefers_saved_home_when_configured(self) -> None:
+        self.assertEqual(
+            startup_pose_source_order("saved_home", saved_home_defines_odom_origin=True),
+            ["saved_home", "current_pose", "map_odom_anchor"],
+        )
+        self.assertEqual(
+            startup_pose_source_order("last_known", saved_home_defines_odom_origin=True),
+            ["current_pose", "saved_home", "map_odom_anchor"],
+        )
+        self.assertEqual(
+            startup_pose_source_order("auto", saved_home_defines_odom_origin=True),
+            ["saved_home", "current_pose", "map_odom_anchor"],
+        )
+
+    def test_only_saved_home_can_define_odom_origin_on_startup(self) -> None:
+        self.assertTrue(
+            persisted_pose_defines_odom_origin("saved_home", saved_home_defines_odom_origin=True)
+        )
+        self.assertFalse(
+            persisted_pose_defines_odom_origin("current_pose", saved_home_defines_odom_origin=True)
+        )
+        self.assertFalse(
+            persisted_pose_defines_odom_origin("map_odom_anchor", saved_home_defines_odom_origin=True)
+        )
+        self.assertFalse(
+            persisted_pose_defines_odom_origin("saved_home", saved_home_defines_odom_origin=False)
+        )

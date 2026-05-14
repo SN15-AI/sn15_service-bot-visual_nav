@@ -1,0 +1,33 @@
+from pathlib import Path
+import sys
+from unittest import TestCase
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup"))
+
+from sn15_bringup.ultrasonic_serial_bridge_core import (
+    UltrasonicSerialConfig,
+    clamp_range_for_message,
+    parse_ultrasonic_csv_line,
+)
+
+
+class UltrasonicSerialBridgeCoreTests(TestCase):
+    def test_parses_three_csv_ranges(self) -> None:
+        config = UltrasonicSerialConfig()
+
+        self.assertEqual(parse_ultrasonic_csv_line("0.41,0.37,0.36\r\n", config=config), (0.41, 0.37, 0.36))
+
+    def test_rejects_malformed_lines(self) -> None:
+        config = UltrasonicSerialConfig()
+
+        self.assertIsNone(parse_ultrasonic_csv_line("", config=config))
+        self.assertIsNone(parse_ultrasonic_csv_line("0.41,0.37", config=config))
+        self.assertIsNone(parse_ultrasonic_csv_line("0.41,bad,0.36", config=config))
+        self.assertIsNone(parse_ultrasonic_csv_line("0.41,nan,0.36", config=config))
+
+    def test_clamps_message_range_to_sensor_limits(self) -> None:
+        config = UltrasonicSerialConfig(min_range_m=0.03, max_range_m=4.0)
+
+        self.assertEqual(clamp_range_for_message(0.01, config=config), 0.03)
+        self.assertEqual(clamp_range_for_message(4.5, config=config), 4.0)
+        self.assertEqual(clamp_range_for_message(0.41, config=config), 0.41)
