@@ -11,6 +11,7 @@ from action_msgs.srv import CancelGoal
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Twist
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ClearEntireCostmap
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
@@ -166,6 +167,7 @@ class HomeNavigator(Node):
         self.declare_parameter("cancel_service", "/navigate_to_pose/_action/cancel_goal")
         self.declare_parameter("current_pose_topic", "/sn15_map_odom_anchor/state")
         self.declare_parameter("cmd_vel_topic", "/cmd_vel_nav")
+        self.declare_parameter("safe_cmd_vel_topic", "/sn15/safe_cmd_vel")
         self.declare_parameter("goal_checker_selector_topic", "goal_checker_selector")
         self.declare_parameter("default_goal_checker_id", "goal_checker")
         self.declare_parameter("home_goal_checker_id", "precise_home_goal_checker")
@@ -206,12 +208,26 @@ class HomeNavigator(Node):
             ],
         )
         self.declare_parameter("pre_navigation_settle_s", 0.40)
+        self.declare_parameter("pre_navigation_service_timeout_s", 2.0)
+        self.declare_parameter("pre_navigation_clear_costmaps", True)
+        self.declare_parameter(
+            "pre_navigation_clear_costmap_services",
+            [
+                "/local_costmap/clear_entirely_local_costmap",
+                "/global_costmap/clear_entirely_global_costmap",
+            ],
+        )
         self.declare_parameter("cancel_all_before_navigation", True)
         self.declare_parameter("cancel_all_timeout_s", 2.0)
         self.declare_parameter("nav2_home_progress_watchdog_enabled", True)
-        self.declare_parameter("nav2_home_no_progress_timeout_s", 6.0)
+        self.declare_parameter("nav2_home_no_progress_timeout_s", 18.0)
         self.declare_parameter("nav2_home_min_progress_m", 0.05)
-        self.declare_parameter("nav2_home_max_distance_growth_m", 0.35)
+        self.declare_parameter("nav2_home_min_yaw_progress_rad", 0.12)
+        self.declare_parameter("nav2_home_distance_growth_watchdog_enabled", False)
+        self.declare_parameter("nav2_home_max_distance_growth_m", 1.25)
+        self.declare_parameter("nav2_home_distance_growth_timeout_s", 10.0)
+        self.declare_parameter("nav2_home_rotate_only_timeout_s", 24.0)
+        self.declare_parameter("nav2_home_cmd_passthrough_timeout_s", 2.0)
 
         self._nav_client = ActionClient(self, NavigateToPose, str(self.get_parameter("action_server").value))
         self._cancel_client = self.create_client(CancelGoal, str(self.get_parameter("cancel_service").value))
@@ -222,6 +238,10 @@ class HomeNavigator(Node):
         self._pre_navigation_clients = [
             (str(service_name), self.create_client(Trigger, str(service_name)))
             for service_name in self.get_parameter("pre_navigation_services").value
+        ]
+        self._clear_costmap_clients = [
+            (str(service_name), self.create_client(ClearEntireCostmap, str(service_name)))
+            for service_name in self.get_parameter("pre_navigation_clear_costmap_services").value
         ]
         state_qos = QoSProfile(
             depth=1,
@@ -236,13 +256,22 @@ class HomeNavigator(Node):
             state_qos,
         )
         self.create_subscription(String, str(self.get_parameter("current_pose_topic").value), self._on_current_pose, 10)
+        self.create_subscription(Twist, str(self.get_parameter("cmd_vel_topic").value), self._on_nav_cmd, 10)
+        self.create_subscription(Twist, str(self.get_parameter("safe_cmd_vel_topic").value), self._on_safe_cmd, 10)
         self._go_home_srv = self.create_service(Trigger, "~/go_home", self._on_go_home)
+        self._save_home_srv = self.create_service(Trigger, "~/save_current_pose_as_home", self._on_save_home)
+        self._save_home_client = self.create_client(Trigger, "/sn15_map_odom_anchor/save_current_pose_as_home")
         self._dispatch_timer = self.create_timer(0.10, self._on_dispatch_timer)
         self._active_goal = None
         self._active_nav2_home_goal: NavigateToPose.Goal | None = None
         self._active_nav2_home_started_s: float | None = None
         self._active_nav2_home_start_distance_m: float | None = None
         self._active_nav2_home_best_distance_m: float | None = None
+        self._active_nav2_home_last_yaw_rad: float | None = None
+        self._active_nav2_home_last_yaw_progress_s: float | None = None
+        self._active_nav2_home_rotate_only_started_s: float | None = None
+        self._active_nav2_home_distance_growth_started_s: float | None = None
+        self._active_nav2_home_passthrough_blocked_started_s: float | None = None
         self._active_nav2_home_last_progress_s: float | None = None
         self._active_nav2_home_cancel_future: Any | None = None
         self._pending_goal: NavigateToPose.Goal | None = None
@@ -250,8 +279,14 @@ class HomeNavigator(Node):
         self._pending_ready_at_s: float | None = None
         self._pending_cancel_future: Any | None = None
         self._pending_cancel_started_s: float | None = None
+        self._pending_preflight_futures: list[tuple[str, Any]] = []
+        self._pending_preflight_started_s: float | None = None
         self._latest_pose: tuple[float, float, float] | None = None
         self._latest_pose_wall_s: float | None = None
+        self._latest_nav_cmd: Twist | None = None
+        self._latest_nav_cmd_wall_s: float | None = None
+        self._latest_safe_cmd: Twist | None = None
+        self._latest_safe_cmd_wall_s: float | None = None
         self._local_align_goal: NavigateToPose.Goal | None = None
         self._local_align_start_pose: tuple[float, float, float] | None = None
         self._local_align_started_s: float | None = None
@@ -261,6 +296,24 @@ class HomeNavigator(Node):
         self._local_align_last_progress_s: float | None = None
         self._local_align_last_progress_phase: str | None = None
         self.get_logger().info("SN15 home navigator ready")
+
+    def _on_save_home(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        self._stop_all_motion_for_pose_reset()
+        if not self._save_home_client.service_is_ready():
+            response.success = False
+            response.message = "map/odom anchor save-home service is not ready"
+            self._publish_state("save_home_rejected", response.message)
+            return response
+        future = self._save_home_client.call_async(Trigger.Request())
+        future.add_done_callback(self._on_save_home_result)
+        response.success = True
+        response.message = (
+            "save-home requested safely: stopped teleop/missions, canceled active Nav2 goals, "
+            "published zero velocity, then requested map pose persistence"
+        )
+        self._publish_state("save_home_requested", response.message)
+        return response
 
     def _on_go_home(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
         del request
@@ -277,6 +330,8 @@ class HomeNavigator(Node):
         self._pending_ready_at_s = None
         self._pending_cancel_future = None
         self._pending_cancel_started_s = None
+        self._pending_preflight_futures = []
+        self._pending_preflight_started_s = None
         response.success = True
         response.message = (
             f"go home queued via {self._pending_mode}: "
@@ -285,6 +340,34 @@ class HomeNavigator(Node):
         )
         self._publish_state("queued", response.message)
         return response
+
+    def _stop_all_motion_for_pose_reset(self) -> None:
+        self._pending_goal = None
+        self._pending_mode = "nav2"
+        self._pending_ready_at_s = None
+        self._pending_cancel_future = None
+        self._pending_cancel_started_s = None
+        self._pending_preflight_futures = []
+        self._pending_preflight_started_s = None
+        self._clear_active_nav2_home_tracking()
+        self._finish_local_pose_alignment("save_home_stop", "save-home requested; stopping local pose alignment")
+        self._stop_manual_and_missions()
+        if self._cancel_client.service_is_ready():
+            request = CancelGoal.Request()
+            request.goal_info = GoalInfo()
+            request.goal_info.stamp = Time(sec=0, nanosec=0)
+            self._cancel_client.call_async(request)
+        self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
+        self._publish_zero_cmd()
+
+    def _on_save_home_result(self, future: Any) -> None:
+        try:
+            result = future.result()
+        except Exception as exc:
+            self._publish_state("save_home_failed", f"map/odom anchor save-home request failed: {exc}")
+            return
+        state = "save_home_finished" if bool(result.success) else "save_home_failed"
+        self._publish_state(state, str(result.message))
 
     def _on_dispatch_timer(self) -> None:
         if self._local_align_goal is not None:
@@ -299,7 +382,7 @@ class HomeNavigator(Node):
                 detail = self._cancel_result_detail(self._pending_cancel_future)
                 self._pending_cancel_future = None
                 self._pending_cancel_started_s = None
-                self._begin_pre_navigation_settle(
+                self._begin_pre_navigation_preflight(
                     f"{detail}; dispatching {self._pending_mode} home goal",
                 )
                 return
@@ -309,17 +392,34 @@ class HomeNavigator(Node):
                 return
             self._pending_cancel_future = None
             self._pending_cancel_started_s = None
-            self._begin_pre_navigation_settle(
+            self._begin_pre_navigation_preflight(
                 "timed out waiting for Nav2 cancel-all acknowledgement; "
                 f"dispatching {self._pending_mode} home goal",
             )
             return
+        if self._pending_preflight_futures:
+            if self._pre_navigation_preflight_done():
+                self._pending_preflight_futures = []
+                self._pending_preflight_started_s = None
+                self._begin_pre_navigation_settle(
+                    f"pre-navigation services completed; dispatching {self._pending_mode} home goal"
+                )
+                return
+            started_s = self._pending_preflight_started_s or monotonic()
+            timeout_s = float(self.get_parameter("pre_navigation_service_timeout_s").value)
+            if monotonic() - started_s > timeout_s:
+                pending = ", ".join(name for name, future in self._pending_preflight_futures if not future.done())
+                self._pending_goal = None
+                self._pending_preflight_futures = []
+                self._pending_preflight_started_s = None
+                self._publish_zero_cmd()
+                self._publish_state("rejected", f"pre-navigation services timed out: {pending}")
+            return
         if self._pending_ready_at_s is None:
             self._stop_manual_and_missions()
-            self._prepare_drive_for_navigation()
             if self._begin_cancel_active_nav2_goals():
                 return
-            self._begin_pre_navigation_settle(
+            self._begin_pre_navigation_preflight(
                 f"drive re-arm/safety reset requested; dispatching {self._pending_mode} home goal",
             )
             return
@@ -344,6 +444,10 @@ class HomeNavigator(Node):
         current_distance_m = self._distance_to_goal(goal)
         self._active_nav2_home_start_distance_m = current_distance_m
         self._active_nav2_home_best_distance_m = current_distance_m
+        self._active_nav2_home_last_yaw_rad = self._latest_pose[2] if self._latest_pose is not None else None
+        self._active_nav2_home_last_yaw_progress_s = monotonic()
+        self._active_nav2_home_rotate_only_started_s = None
+        self._active_nav2_home_distance_growth_started_s = None
         self._active_nav2_home_last_progress_s = monotonic()
         self._active_nav2_home_cancel_future = None
         future = self._nav_client.send_goal_async(goal)
@@ -387,6 +491,14 @@ class HomeNavigator(Node):
             self._latest_pose_wall_s = monotonic()
         except (KeyError, TypeError, ValueError):
             return
+
+    def _on_nav_cmd(self, msg: Twist) -> None:
+        self._latest_nav_cmd = msg
+        self._latest_nav_cmd_wall_s = monotonic()
+
+    def _on_safe_cmd(self, msg: Twist) -> None:
+        self._latest_safe_cmd = msg
+        self._latest_safe_cmd_wall_s = monotonic()
 
     def _latest_pose_is_fresh(self) -> bool:
         if self._latest_pose is None or self._latest_pose_wall_s is None:
@@ -562,12 +674,59 @@ class HomeNavigator(Node):
                 continue
             client.call_async(Trigger.Request())
 
-    def _prepare_drive_for_navigation(self) -> None:
+    def _begin_pre_navigation_preflight(self, detail: str) -> None:
+        futures = self._prepare_drive_for_navigation()
+        if self._pending_goal is None:
+            return
+        if bool(self.get_parameter("pre_navigation_clear_costmaps").value):
+            futures.extend(self._clear_costmaps_for_navigation())
+        if futures:
+            self._pending_preflight_futures = futures
+            self._pending_preflight_started_s = monotonic()
+            self._publish_state("preparing", f"{detail}; waiting for pre-navigation services")
+            return
+        self._begin_pre_navigation_settle(detail)
+
+    def _prepare_drive_for_navigation(self) -> list[tuple[str, Any]]:
+        futures: list[tuple[str, Any]] = []
         for service_name, client in self._pre_navigation_clients:
+            if not client.service_is_ready():
+                self._pending_goal = None
+                self._publish_zero_cmd()
+                self._publish_state("rejected", f"required pre-navigation service unavailable: {service_name}")
+                continue
+            futures.append((service_name, client.call_async(Trigger.Request())))
+        return futures
+
+    def _clear_costmaps_for_navigation(self) -> list[tuple[str, Any]]:
+        futures: list[tuple[str, Any]] = []
+        for service_name, client in self._clear_costmap_clients:
             if not client.service_is_ready():
                 self._publish_state("pre_navigation_service_unavailable", service_name)
                 continue
-            client.call_async(Trigger.Request())
+            futures.append((service_name, client.call_async(ClearEntireCostmap.Request())))
+        return futures
+
+    def _pre_navigation_preflight_done(self) -> bool:
+        if not all(future.done() for _, future in self._pending_preflight_futures):
+            return False
+        failed: list[str] = []
+        for service_name, future in self._pending_preflight_futures:
+            try:
+                result = future.result()
+            except Exception as exc:
+                failed.append(f"{service_name}: {exc}")
+                continue
+            if hasattr(result, "success") and not bool(result.success):
+                failed.append(f"{service_name}: {getattr(result, 'message', 'reported failure')}")
+        if failed:
+            self._pending_goal = None
+            self._pending_preflight_futures = []
+            self._pending_preflight_started_s = None
+            self._publish_zero_cmd()
+            self._publish_state("rejected", "pre-navigation service failure: " + "; ".join(failed))
+            return False
+        return True
 
     def _begin_pre_navigation_settle(self, detail: str) -> None:
         settle_s = float(self.get_parameter("pre_navigation_settle_s").value)
@@ -636,19 +795,103 @@ class HomeNavigator(Node):
         if best_m is None or best_m - distance_m >= min_progress_m:
             self._active_nav2_home_best_distance_m = distance_m
             self._active_nav2_home_last_progress_s = now_s
-        start_m = self._active_nav2_home_start_distance_m
-        max_growth_m = float(self.get_parameter("nav2_home_max_distance_growth_m").value)
-        if start_m is not None and distance_m > start_m + max_growth_m:
+            self._active_nav2_home_rotate_only_started_s = None
+        if self._latest_pose is not None:
+            current_yaw = self._latest_pose[2]
+            last_yaw = self._active_nav2_home_last_yaw_rad
+            min_yaw_progress = float(self.get_parameter("nav2_home_min_yaw_progress_rad").value)
+            if last_yaw is None or abs(normalize_angle(current_yaw - last_yaw)) >= min_yaw_progress:
+                self._active_nav2_home_last_yaw_rad = current_yaw
+                self._active_nav2_home_last_yaw_progress_s = now_s
+        if self._nav2_home_distance_growth_is_sustained(distance_m, now_s):
+            start_m = self._active_nav2_home_start_distance_m
             self._cancel_active_nav2_home(
-                f"Nav2 home tracking diverged: distance_m={distance_m:.3f} start_m={start_m:.3f}"
+                f"Nav2 home tracking distance growth persisted: distance_m={distance_m:.3f} start_m={start_m:.3f}"
             )
             return
-        last_progress_s = self._active_nav2_home_last_progress_s or self._active_nav2_home_started_s or now_s
+        if self._nav2_home_command_is_blocked():
+            self._cancel_active_nav2_home("Nav2 command is not reaching safe drive output")
+            return
+        if self._nav2_home_command_is_rotate_only():
+            if self._active_nav2_home_rotate_only_started_s is None:
+                self._active_nav2_home_rotate_only_started_s = now_s
+            rotate_timeout_s = float(self.get_parameter("nav2_home_rotate_only_timeout_s").value)
+            rotate_stall_since_s = max(
+                self._active_nav2_home_rotate_only_started_s,
+                self._active_nav2_home_last_yaw_progress_s or self._active_nav2_home_rotate_only_started_s,
+            )
+            if now_s - rotate_stall_since_s > rotate_timeout_s:
+                self._cancel_active_nav2_home(
+                    f"Nav2 home tracking stayed rotate-only without yaw progress for {now_s - rotate_stall_since_s:.1f}s; "
+                    f"distance_m={distance_m:.3f}"
+                )
+                return
+            return
+        self._active_nav2_home_rotate_only_started_s = None
+        last_progress_s = max(
+            self._active_nav2_home_last_progress_s or self._active_nav2_home_started_s or now_s,
+            self._active_nav2_home_last_yaw_progress_s or self._active_nav2_home_started_s or now_s,
+        )
         no_progress_timeout_s = float(self.get_parameter("nav2_home_no_progress_timeout_s").value)
         if now_s - last_progress_s > no_progress_timeout_s:
             self._cancel_active_nav2_home(
                 f"Nav2 home tracking made no progress for {now_s - last_progress_s:.1f}s; distance_m={distance_m:.3f}"
             )
+
+    def _nav2_home_distance_growth_is_sustained(self, distance_m: float, now_s: float) -> bool:
+        if not bool(self.get_parameter("nav2_home_distance_growth_watchdog_enabled").value):
+            self._active_nav2_home_distance_growth_started_s = None
+            return False
+        start_m = self._active_nav2_home_start_distance_m
+        if start_m is None:
+            self._active_nav2_home_distance_growth_started_s = None
+            return False
+        max_growth_m = float(self.get_parameter("nav2_home_max_distance_growth_m").value)
+        if distance_m <= start_m + max_growth_m:
+            self._active_nav2_home_distance_growth_started_s = None
+            return False
+        if self._active_nav2_home_distance_growth_started_s is None:
+            self._active_nav2_home_distance_growth_started_s = now_s
+            self._publish_state(
+                "monitoring",
+                f"Nav2 home distance grew beyond watchdog margin: distance_m={distance_m:.3f} start_m={start_m:.3f}",
+            )
+            return False
+        timeout_s = float(self.get_parameter("nav2_home_distance_growth_timeout_s").value)
+        return now_s - self._active_nav2_home_distance_growth_started_s > timeout_s
+
+    def _nav2_home_command_is_rotate_only(self) -> bool:
+        cmd = self._latest_nav_cmd
+        stamp = self._latest_nav_cmd_wall_s
+        if cmd is None or stamp is None or monotonic() - stamp > 0.5:
+            return False
+        return abs(cmd.linear.x) < 0.015 and abs(cmd.angular.z) >= 0.04
+
+    def _nav2_home_command_is_blocked(self) -> bool:
+        nav_cmd = self._latest_nav_cmd
+        nav_stamp = self._latest_nav_cmd_wall_s
+        safe_cmd = self._latest_safe_cmd
+        safe_stamp = self._latest_safe_cmd_wall_s
+        now_s = monotonic()
+        if nav_cmd is None or nav_stamp is None or monotonic() - nav_stamp > 0.5:
+            self._active_nav2_home_passthrough_blocked_started_s = None
+            return False
+        if abs(nav_cmd.linear.x) < 0.015 and abs(nav_cmd.angular.z) < 0.04:
+            self._active_nav2_home_passthrough_blocked_started_s = None
+            return False
+        if safe_cmd is None or safe_stamp is None:
+            return False
+        if now_s - safe_stamp > float(self.get_parameter("nav2_home_cmd_passthrough_timeout_s").value):
+            return True
+        if abs(safe_cmd.linear.x) < 0.015 and abs(safe_cmd.angular.z) < 0.02:
+            if self._active_nav2_home_passthrough_blocked_started_s is None:
+                self._active_nav2_home_passthrough_blocked_started_s = now_s
+            return (
+                now_s - self._active_nav2_home_passthrough_blocked_started_s
+                > float(self.get_parameter("nav2_home_cmd_passthrough_timeout_s").value)
+            )
+        self._active_nav2_home_passthrough_blocked_started_s = None
+        return False
 
     def _cancel_active_nav2_home(self, detail: str) -> None:
         self._publish_zero_cmd()
@@ -663,6 +906,11 @@ class HomeNavigator(Node):
         self._active_nav2_home_started_s = None
         self._active_nav2_home_start_distance_m = None
         self._active_nav2_home_best_distance_m = None
+        self._active_nav2_home_last_yaw_rad = None
+        self._active_nav2_home_last_yaw_progress_s = None
+        self._active_nav2_home_rotate_only_started_s = None
+        self._active_nav2_home_distance_growth_started_s = None
+        self._active_nav2_home_passthrough_blocked_started_s = None
         self._active_nav2_home_last_progress_s = None
         self._active_nav2_home_cancel_future = None
 

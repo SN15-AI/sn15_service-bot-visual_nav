@@ -17,6 +17,11 @@ class UltrasonicSerialBridgeCoreTests(TestCase):
 
         self.assertEqual(parse_ultrasonic_csv_line("0.41,0.37,0.36\r\n", config=config), (0.41, 0.37, 0.36))
 
+    def test_default_sensor_order_matches_calibrated_robot_mounting(self) -> None:
+        config = UltrasonicSerialConfig()
+
+        self.assertEqual(config.sensor_names, ("front_right", "front_center", "front_left"))
+
     def test_rejects_malformed_lines(self) -> None:
         config = UltrasonicSerialConfig()
 

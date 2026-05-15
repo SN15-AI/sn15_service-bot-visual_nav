@@ -454,6 +454,31 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
+    static_map_active_guard = Node(
+        package="sn15_bringup",
+        executable="sn15_lifecycle_active_guard",
+        name="sn15_static_map_active_guard",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_static_map_server,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "target_node": "/map_server",
+                "retry_period_s": 1.0,
+                "max_attempts": 30,
+            }
+        ],
+    )
+
     map_odom_anchor = Node(
         package="sn15_bringup",
         executable="sn15_map_odom_anchor",
@@ -549,13 +574,19 @@ def generate_launch_description() -> LaunchDescription:
                 "cancel_service": "/navigate_to_pose/_action/cancel_goal",
                 "current_pose_topic": "/sn15_map_odom_anchor/state",
                 "cmd_vel_topic": "/cmd_vel_nav",
+                "safe_cmd_vel_topic": "/sn15/safe_cmd_vel",
                 "current_pose_timeout_s": 1.5,
                 "local_pose_align_enabled": True,
                 "local_pose_align_max_distance_m": 0.85,
                 "nav2_home_progress_watchdog_enabled": True,
-                "nav2_home_no_progress_timeout_s": 6.0,
+                "nav2_home_no_progress_timeout_s": 18.0,
                 "nav2_home_min_progress_m": 0.05,
-                "nav2_home_max_distance_growth_m": 0.35,
+                "nav2_home_min_yaw_progress_rad": 0.12,
+                "nav2_home_distance_growth_watchdog_enabled": False,
+                "nav2_home_max_distance_growth_m": 1.25,
+                "nav2_home_distance_growth_timeout_s": 10.0,
+                "nav2_home_rotate_only_timeout_s": 24.0,
+                "nav2_home_cmd_passthrough_timeout_s": 2.0,
                 "local_yaw_align_enabled": True,
                 "local_yaw_align_xy_tolerance_m": 0.08,
                 "local_yaw_align_yaw_tolerance_rad": 0.04,
@@ -584,6 +615,12 @@ def generate_launch_description() -> LaunchDescription:
                     "/sn15_safety_gate/reset",
                 ],
                 "pre_navigation_settle_s": 0.40,
+                "pre_navigation_service_timeout_s": 2.0,
+                "pre_navigation_clear_costmaps": True,
+                "pre_navigation_clear_costmap_services": [
+                    "/local_costmap/clear_entirely_local_costmap",
+                    "/global_costmap/clear_entirely_global_costmap",
+                ],
             }
         ],
     )
@@ -655,9 +692,9 @@ def generate_launch_description() -> LaunchDescription:
                 "angle_increment_rad": 0.01,
                 "row_stride": 3,
                 "col_stride": 2,
-                "self_mask_front_m": 0.34,
+                "self_mask_front_m": 0.70,
                 "self_mask_rear_m": 0.34,
-                "self_mask_half_width_m": 0.25,
+                "self_mask_half_width_m": 0.34,
                 "stamp_scans_with_current_time": True,
                 "stale_depth_stop_timeout_s": 0.75,
                 "watchdog_publish_period_s": 0.10,
@@ -766,19 +803,19 @@ def generate_launch_description() -> LaunchDescription:
                 "watchdog_timeout_s": 0.70,
                 "enforce_vslam_health": safety_enforce_vslam_health,
                 "vslam_health_timeout_s": 1.5,
-                "directional_depth_safety_enabled": False,
+                "directional_depth_safety_enabled": True,
                 "directional_depth_forward_stop_distance_m": 0.46,
                 "directional_depth_forward_half_angle_rad": 0.42,
                 "directional_depth_forward_corridor_start_m": -0.05,
                 "directional_depth_forward_corridor_stop_m": 0.65,
                 "directional_depth_forward_corridor_half_width_m": 0.48,
-                "directional_depth_rotation_swept_radius_m": 0.40,
+                "directional_depth_rotation_swept_radius_m": 0.50,
                 "directional_depth_min_blocked_points": 2,
                 "directional_depth_block_turning_when_front_blocked": True,
                 "directional_depth_trigger_consecutive_scans": 3,
                 "directional_depth_release_consecutive_scans": 6,
                 "ultrasonic_safety_enabled": True,
-                "ultrasonic_stop_distance_m": 0.52,
+                "ultrasonic_stop_distance_m": 0.45,
                 "ultrasonic_default_min_range_m": 0.03,
                 "ultrasonic_default_max_range_m": 4.0,
                 "ultrasonic_stale_timeout_s": 0.45,
@@ -1287,6 +1324,7 @@ def generate_launch_description() -> LaunchDescription:
                                     coverage_velocity_smoother_lifecycle,
                                     static_map_server,
                                     static_map_lifecycle,
+                                    static_map_active_guard,
                                     map_odom_anchor,
                                     robot_footprint_marker,
                                     learned_freespace_scan,

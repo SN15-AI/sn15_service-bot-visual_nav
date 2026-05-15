@@ -130,7 +130,7 @@ class UltrasonicReading:
 @dataclass(frozen=True)
 class UltrasonicSafetyConfig:
     enabled: bool = True
-    stop_distance_m: float = 0.52
+    stop_distance_m: float = 0.45
     stale_timeout_s: float = 0.45
     trigger_consecutive_readings: int = 2
     release_consecutive_readings: int = 4

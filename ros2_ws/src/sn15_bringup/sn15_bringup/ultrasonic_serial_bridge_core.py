@@ -6,7 +6,10 @@ import math
 
 @dataclass(frozen=True)
 class UltrasonicSerialConfig:
-    sensor_names: tuple[str, ...] = ("front_left", "front_center", "front_right")
+    # The RP2040 firmware sends sensors in electrical order. On the current
+    # robot, calibration showed serial column 1 is physical front-right and
+    # serial column 3 is physical front-left.
+    sensor_names: tuple[str, ...] = ("front_right", "front_center", "front_left")
     min_range_m: float = 0.03
     max_range_m: float = 4.0
     field_of_view_rad: float = 0.52
@@ -14,6 +17,8 @@ class UltrasonicSerialConfig:
     def validate(self) -> None:
         if len(self.sensor_names) != 3:
             raise ValueError("sensor_names must contain exactly three sensors")
+        if set(self.sensor_names) != {"front_left", "front_center", "front_right"}:
+            raise ValueError("sensor_names must be a permutation of front_left, front_center, front_right")
         if self.min_range_m <= 0.0:
             raise ValueError("min_range_m must be positive")
         if self.max_range_m <= self.min_range_m:

@@ -130,6 +130,7 @@ class MapOdomAnchor(Node):
             path_qos,
         )
         self._save_home_srv = self.create_service(Trigger, "~/save_current_pose_as_home", self._on_save_home)
+        self._reset_to_home_srv = self.create_service(Trigger, "~/reset_to_saved_home", self._on_reset_to_saved_home)
         self._tf = TransformBroadcaster(self)
         self.create_subscription(
             Odometry,
@@ -255,6 +256,54 @@ class MapOdomAnchor(Node):
             f"x={current_map_base.x:.3f}, y={current_map_base.y:.3f}, yaw={current_map_base.yaw:.3f}"
         )
         self.get_logger().info(response.message)
+        return response
+
+    def _on_reset_to_saved_home(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        home_map_base = self._load_home_map_base()
+        if home_map_base is None:
+            response.success = False
+            response.message = "cannot reset to saved home because no valid saved home pose is available"
+            return response
+        if self._latest_odom_base is None:
+            response.success = False
+            response.message = "cannot reset to saved home until VSLAM odometry is available"
+            return response
+        if self._reject_nonfree_initialpose:
+            map_cell = self._lookup_static_map_cell(home_map_base.x, home_map_base.y)
+            if map_cell is None:
+                response.success = False
+                response.message = (
+                    "cannot reset to saved home because it is outside the static map: "
+                    f"x={home_map_base.x:.3f}, y={home_map_base.y:.3f}"
+                )
+                return response
+            if map_cell < 0 or map_cell >= self._occupied_cell_threshold:
+                response.success = False
+                response.message = (
+                    "cannot reset to saved home because it is not in free static-map space: "
+                    f"x={home_map_base.x:.3f}, y={home_map_base.y:.3f}, cell={map_cell}"
+                )
+                return response
+        self._map_odom = map_to_odom_from_pose_estimate(home_map_base, self._latest_odom_base)
+        self._persisted_map_base = home_map_base
+        self._persisted_map_base_source = str(self._home_pose_path)
+        self._persisted_map_base_source_kind = "saved_home"
+        self._initialized_from_persisted_map_base = True
+        self._last_initialpose_s = time()
+        self._persist_transform(home_map_base)
+        self._reset_traversed_path_segment("reset_to_saved_home", home_map_base)
+        self._persist_current_pose(force=True)
+        self._publish()
+        response.success = True
+        response.message = (
+            "reset map pose to saved home: "
+            f"x={home_map_base.x:.3f}, y={home_map_base.y:.3f}, yaw={home_map_base.yaw:.3f}"
+        )
+        self.get_logger().info(
+            response.message
+            + f" map_odom=({self._map_odom.x:.3f}, {self._map_odom.y:.3f}, {self._map_odom.yaw:.3f})"
+        )
         return response
 
     def _publish(self) -> None:

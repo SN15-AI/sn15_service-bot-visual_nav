@@ -254,7 +254,8 @@ class HomeNavigatorNav2ConfigTests(TestCase):
         self.assertEqual(children[0].tag, "Sequence")
         self.assertEqual(children[0].attrib.get("name"), "SelectGoalCheckerAndFollowPath")
         self.assertEqual([child.tag for child in children[0]], ["GoalCheckerSelector", "FollowPath"])
-        self.assertEqual(children[1].tag, "ClearEntireCostmap")
+        self.assertEqual(children[1].tag, "Sequence")
+        self.assertEqual([child.tag for child in children[1]], ["WouldAControllerRecoveryHelp", "ClearEntireCostmap"])
 
     def test_precise_home_goal_checker_is_tighter_and_not_stateful(self) -> None:
         params = (
@@ -277,12 +278,32 @@ class HomeNavigatorNav2ConfigTests(TestCase):
         self.assertIn("cancel_all_timeout_s", source)
         self.assertIn("_pending_cancel_future", source)
         self.assertIn("_begin_cancel_active_nav2_goals", source)
-        self.assertIn("_begin_pre_navigation_settle", source)
+        self.assertIn("_begin_pre_navigation_preflight", source)
+        self.assertIn("_pre_navigation_preflight_done", source)
         self.assertIn("Nav2 cancel-all completed return_code=", source)
         self.assertLess(
             source.index("if self._pending_cancel_future is not None:"),
-            source.index("if self._pending_ready_at_s is None:"),
+            source.index("if self._pending_preflight_futures:"),
         )
+
+    def test_go_home_preflight_waits_for_drive_reset_and_costmap_clear(self) -> None:
+        source = (
+            self.repo_root
+            / "ros2_ws/src/sn15_bringup/sn15_bringup/home_navigator.py"
+        ).read_text(encoding="utf-8")
+        launch = (
+            self.repo_root
+            / "ros2_ws/src/sn15_bringup/launch/sn15_vision_nav.launch.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("from nav2_msgs.srv import ClearEntireCostmap", source)
+        self.assertIn("pre_navigation_service_timeout_s", source)
+        self.assertIn("pre_navigation_clear_costmap_services", source)
+        self.assertIn("_clear_costmaps_for_navigation", source)
+        self.assertIn('"/sn15_drive_bridge/lock_wheels"', launch)
+        self.assertIn('"/sn15_safety_gate/reset"', launch)
+        self.assertIn('"/local_costmap/clear_entirely_local_costmap"', launch)
+        self.assertIn('"/global_costmap/clear_entirely_global_costmap"', launch)
 
     def test_go_home_reports_nav2_result_error_code_and_failure_state(self) -> None:
         source = (
@@ -319,4 +340,38 @@ class HomeNavigatorNav2ConfigTests(TestCase):
         self.assertIn("_tick_nav2_home_progress_watchdog", source)
         self.assertIn("_cancel_active_nav2_home", source)
         self.assertIn('"nav2_home_progress_watchdog_enabled": True', launch)
-        self.assertIn('"nav2_home_max_distance_growth_m": 0.35', launch)
+        self.assertIn("nav2_home_distance_growth_watchdog_enabled", source)
+        self.assertIn("_nav2_home_distance_growth_is_sustained", source)
+        self.assertIn('"nav2_home_distance_growth_watchdog_enabled": False', launch)
+        self.assertIn('"nav2_home_max_distance_growth_m": 1.25', launch)
+        self.assertIn('"nav2_home_distance_growth_timeout_s": 10.0', launch)
+        self.assertIn('"nav2_home_no_progress_timeout_s": 18.0', launch)
+        self.assertIn('"nav2_home_rotate_only_timeout_s": 24.0', launch)
+        self.assertIn("_nav2_home_command_is_rotate_only", source)
+        self.assertIn("_active_nav2_home_last_yaw_progress_s", source)
+        self.assertIn("rotate-only without yaw progress", source)
+        self.assertIn("_nav2_home_command_is_blocked", source)
+
+    def test_save_home_is_a_safe_orchestrated_operation_from_rviz(self) -> None:
+        source = (
+            self.repo_root
+            / "ros2_ws/src/sn15_bringup/sn15_bringup/home_navigator.py"
+        ).read_text(encoding="utf-8")
+        panel = (
+            self.repo_root
+            / "ros2_ws/src/sn15_rviz_plugins/src/safety_panel.cpp"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('self.create_service(Trigger, "~/save_current_pose_as_home"', source)
+        self.assertIn('self.create_client(Trigger, "/sn15_map_odom_anchor/save_current_pose_as_home")', source)
+        self.assertIn("_stop_all_motion_for_pose_reset", source)
+        self.assertIn("CancelGoal.Request()", source)
+        self.assertIn("_publish_zero_cmd()", source)
+        self.assertIn("/sn15_home_navigator/save_current_pose_as_home", panel)
+        self.assertIn("/sn15_map_odom_anchor/reset_to_saved_home", panel)
+        self.assertIn("Unlock Wheels requested: resetting pose to saved home first", panel)
+        self.assertIn("sendDriveService(unlock_wheels_client_", panel)
+        self.assertNotIn(
+            'save_home_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_map_odom_anchor/save_current_pose_as_home")',
+            panel,
+        )

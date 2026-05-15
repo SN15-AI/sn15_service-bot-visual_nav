@@ -114,6 +114,28 @@ class DepthObstacleScanCoreTests(TestCase):
         self.assertEqual(result.obstacle_points, 0)
         self.assertEqual(result.self_rejected_points, 1)
 
+    def test_default_mask_rejects_near_field_depth_artifacts_inside_emergency_zone(self) -> None:
+        depth = np.zeros((5, 5), dtype=np.float32)
+        depth[2, 2] = 0.36
+        cfg = DepthObstacleScanConfig(
+            camera_x_m=0.26,
+            camera_z_m=0.45,
+            min_obstacle_height_m=0.10,
+            max_obstacle_height_m=1.2,
+            range_min_m=0.01,
+            range_max_m=2.5,
+            angle_min_rad=-1.0,
+            angle_max_rad=1.0,
+            angle_increment_rad=0.1,
+            row_stride=1,
+            col_stride=1,
+        )
+
+        result = depth_to_obstacle_scan(depth, CameraIntrinsics(fx=100.0, fy=100.0, cx=2.0, cy=2.0), cfg)
+
+        self.assertEqual(result.obstacle_points, 0)
+        self.assertEqual(result.self_rejected_points, 1)
+
     def test_rejects_invalid_config(self) -> None:
         with self.assertRaisesRegex(ValueError, "min_obstacle_height"):
             DepthObstacleScanConfig(min_obstacle_height_m=-0.1).validate()

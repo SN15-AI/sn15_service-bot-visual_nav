@@ -60,6 +60,7 @@ setup(
             "sn15_robot_footprint_marker = sn15_bringup.robot_footprint_marker:main",
             "sn15_oak_usb_monitor = sn15_bringup.oak_usb_monitor:main",
             "sn15_ultrasonic_serial_bridge = sn15_bringup.ultrasonic_serial_bridge:main",
+            "sn15_lifecycle_active_guard = sn15_bringup.lifecycle_active_guard:main",
         ],
     },
 )

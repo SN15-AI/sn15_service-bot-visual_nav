@@ -32,9 +32,9 @@ class DepthObstacleScanConfig:
     angle_increment_rad: float = 0.01
     row_stride: int = 3
     col_stride: int = 2
-    self_mask_front_m: float = 0.34
+    self_mask_front_m: float = 0.70
     self_mask_rear_m: float = 0.34
-    self_mask_half_width_m: float = 0.25
+    self_mask_half_width_m: float = 0.34
 
     def validate(self) -> None:
         if self.min_obstacle_height_m < 0.0:

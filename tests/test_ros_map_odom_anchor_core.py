@@ -1,4 +1,5 @@
 from math import pi
+from pathlib import Path
 from unittest import TestCase
 
 from sn15_bringup.map_odom_anchor import persisted_pose_defines_odom_origin, startup_pose_source_order
@@ -61,3 +62,14 @@ class MapOdomAnchorCoreTests(TestCase):
         self.assertFalse(
             persisted_pose_defines_odom_origin("saved_home", saved_home_defines_odom_origin=False)
         )
+
+    def test_map_anchor_exposes_safe_reset_to_saved_home_service(self) -> None:
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "ros2_ws/src/sn15_bringup/sn15_bringup/map_odom_anchor.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('self.create_service(Trigger, "~/reset_to_saved_home"', source)
+        self.assertIn("def _on_reset_to_saved_home", source)
+        self.assertIn("map_to_odom_from_pose_estimate(home_map_base, self._latest_odom_base)", source)
+        self.assertIn('_reset_traversed_path_segment("reset_to_saved_home"', source)

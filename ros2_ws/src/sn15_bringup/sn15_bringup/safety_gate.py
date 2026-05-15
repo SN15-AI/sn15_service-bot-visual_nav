@@ -62,7 +62,7 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("directional_depth_trigger_consecutive_scans", 3)
         self.declare_parameter("directional_depth_release_consecutive_scans", 6)
         self.declare_parameter("ultrasonic_safety_enabled", True)
-        self.declare_parameter("ultrasonic_stop_distance_m", 0.52)
+        self.declare_parameter("ultrasonic_stop_distance_m", 0.45)
         self.declare_parameter("ultrasonic_default_min_range_m", 0.03)
         self.declare_parameter("ultrasonic_default_max_range_m", 4.0)
         self.declare_parameter("ultrasonic_stale_timeout_s", 0.45)

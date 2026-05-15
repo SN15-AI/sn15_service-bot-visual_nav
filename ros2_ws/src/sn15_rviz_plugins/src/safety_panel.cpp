@@ -52,7 +52,7 @@ public:
     lock_wheels_button_->setMinimumHeight(40);
     layout->addWidget(lock_wheels_button_);
 
-    note_label_ = new QLabel("Go Home stops manual teleop, asks active missions to stop, cancels active Nav2 goals, and sends the saved home pose. Unlock Wheels disables the motor controller so the robot can be pushed by hand; Lock Wheels re-arms the drive.");
+    note_label_ = new QLabel("Go Home stops manual teleop, asks active missions to stop, cancels active Nav2 goals, and sends the saved home pose. Save Home also cancels active navigation and zeros motion before persisting the current map pose. Unlock Wheels resets localization to the saved home pose before disabling the motor controller so the robot can be pushed by hand; Lock Wheels re-arms the drive.");
     note_label_->setWordWrap(true);
     layout->addWidget(note_label_);
 
@@ -107,7 +107,8 @@ public:
 
     node_ = abstraction->get_raw_node();
     go_home_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_home_navigator/go_home");
-    save_home_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_map_odom_anchor/save_current_pose_as_home");
+    save_home_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_home_navigator/save_current_pose_as_home");
+    reset_home_pose_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_map_odom_anchor/reset_to_saved_home");
     unlock_wheels_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_drive_bridge/unlock_wheels");
     lock_wheels_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_drive_bridge/lock_wheels");
     teleop_forward_client_ = node_->create_client<std_srvs::srv::Trigger>("/sn15_manual_teleop/forward");
@@ -167,7 +168,7 @@ private:
       return;
     }
     if (!save_home_client_->service_is_ready()) {
-      setStatus("Save Home unavailable: /sn15_map_odom_anchor/save_current_pose_as_home is not ready");
+      setStatus("Save Home unavailable: /sn15_home_navigator/save_current_pose_as_home is not ready");
       return;
     }
 
@@ -194,7 +195,41 @@ private:
   void sendUnlockWheels()
   {
     stopTeleopHold();
-    sendDriveService(unlock_wheels_client_, "Unlock Wheels", "/sn15_drive_bridge/unlock_wheels");
+    if (!node_ || !reset_home_pose_client_) {
+      setStatus("Unlock Wheels failed: panel is not initialized");
+      return;
+    }
+    if (!reset_home_pose_client_->service_is_ready()) {
+      setStatus("Unlock Wheels unavailable: /sn15_map_odom_anchor/reset_to_saved_home is not ready");
+      return;
+    }
+
+    auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+    reset_home_pose_client_->async_send_request(
+      request,
+      [this](rclcpp::Client<std_srvs::srv::Trigger>::SharedFuture future) {
+        bool reset_ok = false;
+        std::string text;
+        try {
+          auto response = future.get();
+          reset_ok = response->success;
+          text = response->message;
+        } catch (const std::exception & exc) {
+          text = exc.what();
+        }
+        QMetaObject::invokeMethod(
+          this,
+          [this, reset_ok, text]() {
+            if (!reset_ok) {
+              setStatus("Unlock Wheels rejected: saved-home pose reset failed: " + text);
+              return;
+            }
+            setStatus("Unlock Wheels: saved-home pose reset accepted: " + text);
+            sendDriveService(unlock_wheels_client_, "Unlock Wheels", "/sn15_drive_bridge/unlock_wheels");
+          },
+          Qt::QueuedConnection);
+      });
+    setStatus("Unlock Wheels requested: resetting pose to saved home first");
   }
 
   void sendLockWheels()
@@ -357,6 +392,7 @@ private:
   rclcpp::Node::SharedPtr node_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr go_home_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr save_home_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr reset_home_pose_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr unlock_wheels_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr lock_wheels_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr teleop_forward_client_;

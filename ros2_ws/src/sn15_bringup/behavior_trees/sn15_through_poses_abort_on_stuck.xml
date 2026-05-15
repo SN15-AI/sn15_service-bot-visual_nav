@@ -5,7 +5,7 @@
   installed as the default through-poses tree so bt_navigator activation does not
   require motion-recovery action servers that are unsafe during validation.
 -->
-<root main_tree_to_execute="MainTree">
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
     <PipelineSequence name="NavigateThroughPosesWithReplanning">
       <RateController hz="0.333">

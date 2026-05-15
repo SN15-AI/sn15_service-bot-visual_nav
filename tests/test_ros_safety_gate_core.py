@@ -206,7 +206,7 @@ class SafetyGateCoreTests(TestCase):
         )
 
     def test_ultrasonic_safety_blocks_forward_but_allows_reverse_escape(self) -> None:
-        config = UltrasonicSafetyConfig(stop_distance_m=0.52)
+        config = UltrasonicSafetyConfig(stop_distance_m=0.45)
         state = ultrasonic_safety_state(
             (
                 UltrasonicReading("front_left", 1.0, 0.03, 4.0, 0.01),
@@ -222,8 +222,24 @@ class SafetyGateCoreTests(TestCase):
         self.assertEqual(apply_ultrasonic_safety(0.08, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
         self.assertEqual(apply_ultrasonic_safety(-0.04, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (-0.04, 0.0, False))
 
+    def test_ultrasonic_safety_treats_clear_saturated_readings_as_traversable(self) -> None:
+        config = UltrasonicSafetyConfig(stop_distance_m=0.45)
+        state = ultrasonic_safety_state(
+            (
+                UltrasonicReading("front_left", 0.50, 0.03, 4.0, 0.01),
+                UltrasonicReading("front_center", 0.50, 0.03, 4.0, 0.01),
+                UltrasonicReading("front_right", 0.50, 0.03, 4.0, 0.01),
+            ),
+            expected_sensor_names=("front_left", "front_center", "front_right"),
+            config=config,
+        )
+
+        self.assertFalse(state.blocked)
+        self.assertEqual(state.fresh_sensor_count, 3)
+        self.assertEqual(state.min_range_m, 0.50)
+
     def test_ultrasonic_safety_ignores_invalid_and_reports_stale_sensors(self) -> None:
-        config = UltrasonicSafetyConfig(stop_distance_m=0.52, stale_timeout_s=0.45)
+        config = UltrasonicSafetyConfig(stop_distance_m=0.45, stale_timeout_s=0.45)
         state = ultrasonic_safety_state(
             (
                 UltrasonicReading("front_left", 0.02, 0.03, 4.0, 0.01),
