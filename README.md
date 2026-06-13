@@ -6,6 +6,7 @@ The stack is being built as a vision-first autonomy system for restaurant and cl
 
 ## Current Contents
 
+- `docs/repo_map.md`: cleaned repository map for code layout, map assets, navigation flow, and test entrypoints.
 - `docs/research/vision_navigation_stack.md`: research-backed architecture and deployment plan.
 - `docs/research/oak_native_mapping_2026-05-30.md`: OAK-native mapping workflow that replaces the temporary lidar map dependency.
 - `config/sn15_service_bot.yaml`: first robot, camera, mapping, navigation, and safety configuration.
@@ -18,7 +19,9 @@ The stack is being built as a vision-first autonomy system for restaurant and cl
 python3 -m venv .venv
 env -u PYTHONPATH .venv/bin/python -m pip install -r requirements-dev.txt
 env -u PYTHONPATH .venv/bin/python -m pip install -e .
-env -u PYTHONPATH .venv/bin/python -m unittest discover -s tests
+source /opt/ros/jazzy/setup.bash
+export PYTHONPATH="$PWD/ros2_ws/src/sn15_bringup:$PWD/ros2_ws/src/sn15_patrol:$PWD/src:${PYTHONPATH:-}"
+.venv/bin/python -m unittest discover -s tests
 ```
 
 ## Camera Dataset Recording
@@ -181,7 +184,7 @@ Save the mapping result:
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ros2_ws/install/setup.bash
-scripts/save_oak_vision_map maps/oak_vision_restaurant_v1
+scripts/save_oak_vision_map maps/sn15_fresh_nav_map
 ```
 
 This uses Isaac VSLAM for `odom -> base_link`, OAK stereo depth projected to `/oak/rgbd/scan`, and `slam_toolbox` as the `map -> odom` authority while mapping.

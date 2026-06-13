@@ -221,15 +221,15 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument(
                 "reference_map_yaml",
-                default_value=PathJoinSubstitution([repo_root, "maps", "vijayawada_office_keepout_mask.yaml"]),
+                default_value=PathJoinSubstitution([repo_root, "maps", "sn15_fresh_nav_map.yaml"]),
             ),
             DeclareLaunchArgument(
                 "reference_home_path",
-                default_value=PathJoinSubstitution([repo_root, "maps", "vijayawada_office_keepout_mask.home.json"]),
+                default_value=PathJoinSubstitution([repo_root, "maps", "sn15_fresh_nav_map.home.json"]),
             ),
             DeclareLaunchArgument(
                 "oak_home_path",
-                default_value=PathJoinSubstitution([repo_root, "maps", "oak_fresh_reference_guided.home.json"]),
+                default_value=PathJoinSubstitution([repo_root, "maps", "sn15_fresh_nav_map.home.json"]),
             ),
             DeclareLaunchArgument(
                 "map_save_prefix",

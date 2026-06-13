@@ -32,7 +32,7 @@ def _default_repo_root() -> str:
         return configured
     launch_path = Path(__file__).resolve()
     for parent in launch_path.parents:
-        if (parent / "maps" / "vijayawada_office_keepout_mask.yaml").is_file():
+        if (parent / "pyproject.toml").is_file() and (parent / "ros2_ws").is_dir():
             return str(parent)
     return "/home/sn15/code/chinna/sn15-chinna"
 
@@ -453,7 +453,7 @@ def generate_launch_description() -> LaunchDescription:
                 "frame_id": "map",
             }
         ],
-        remappings=[("map", "/map")],
+        remappings=[("map", "/sn15/static_map")],
     )
 
     static_map_lifecycle = Node(
@@ -1370,7 +1370,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "vijayawada_office_keepout_mask.map_odom_anchor.json",
+                        "sn15_fresh_nav_map.map_odom_anchor.json",
                     ]
                 ),
             ),
@@ -1380,7 +1380,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "vijayawada_office_keepout_mask.yaml",
+                        "sn15_fresh_nav_map.yaml",
                     ]
                 ),
             ),
@@ -1392,7 +1392,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "vijayawada_office_keepout_mask.home.json",
+                        "sn15_fresh_nav_map.home.json",
                     ]
                 ),
             ),
@@ -1402,7 +1402,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "vijayawada_office_keepout_mask.current_pose.json",
+                        "sn15_fresh_nav_map.current_pose.json",
                     ]
                 ),
             ),
@@ -1412,7 +1412,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "vijayawada_office_keepout_mask.traversed_path.jsonl",
+                        "sn15_fresh_nav_map.traversed_path.jsonl",
                     ]
                 ),
             ),

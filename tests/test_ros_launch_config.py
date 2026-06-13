@@ -71,10 +71,10 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("i_enable_sync: true", config_text)
         self.assertIn("i_enable_diagnostics: false", config_text)
         self.assertIn("i_fps: 15.0", config_text)
-        self.assertIn("i_reverse_stereo_socket_order: true", config_text)
-        self.assertIn("i_publish_synced_rect_pair: true", config_text)
-        self.assertIn("i_left_rect_publish_topic: true", config_text)
-        self.assertIn("i_right_rect_publish_topic: true", config_text)
+        self.assertIn("left:", config_text)
+        self.assertIn("right:", config_text)
+        self.assertIn("stereo:", config_text)
+        self.assertIn("i_subpixel: true", config_text)
         self.assertIn("i_sync_threshold: 60", config_text)
         self.assertIn("i_sync_attempts: 20", config_text)
         self.assertIn("i_acc_freq: 250", config_text)
@@ -102,6 +102,7 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"use_lifecycle_manager": "true"', launch_text)
         self.assertIn('executable="sn15_depth_obstacle_scan"', launch_text)
         self.assertIn('("scan", "/oak/rgbd/scan")', launch_text)
+        self.assertIn('("scan", "/oak/rgbd/mapping_scan")', launch_text)
         self.assertIn('executable="sn15_vslam_gate"', launch_text)
         self.assertNotIn('executable="map_server"', launch_text)
         self.assertNotIn('executable="sn15_map_odom_anchor"', launch_text)
@@ -110,9 +111,9 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("base_frame: base_link", slam_text)
         self.assertIn("odom_frame: odom", slam_text)
         self.assertIn("map_frame: map", slam_text)
-        self.assertIn("scan_topic: /oak/rgbd/scan", slam_text)
-        self.assertIn("min_laser_range: 0.35", slam_text)
-        self.assertIn("max_laser_range: 2.50", slam_text)
+        self.assertIn("scan_topic: /oak/rgbd/mapping_scan", slam_text)
+        self.assertIn("min_laser_range: 0.45", slam_text)
+        self.assertIn("max_laser_range: 2.00", slam_text)
 
     def test_oak_autonomous_mapping_is_bounded_guarded_and_saves_oak_map(self) -> None:
         launch_text = OAK_AUTONOMOUS_MAPPING_LAUNCH_FILE.read_text()
@@ -308,12 +309,12 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("do_refinement: true", planner_section)
         self.assertNotIn("nav2_navfn_planner::NavfnPlanner", planner_section)
 
-    def test_depth_costmaps_keep_live_depth_local_to_avoid_static_map_duplicates(self) -> None:
+    def test_depth_costmaps_use_oak_scan_obstacle_layers_for_dynamic_avoidance(self) -> None:
         nav2_text = NAV2_CONFIG.read_text()
         launch_text = LAUNCH_FILE.read_text()
 
-        self.assertIn("plugins: [nvblox_layer, denoise_layer, inflation_layer]", nav2_text)
-        self.assertIn("plugins: [static_layer, denoise_layer, inflation_layer]", nav2_text)
+        self.assertIn("plugins: [obstacle_layer, nvblox_layer, denoise_layer, inflation_layer]", nav2_text)
+        self.assertIn("plugins: [static_layer, obstacle_layer, denoise_layer, inflation_layer]", nav2_text)
         self.assertIn("plugin: nvblox::nav2::NvbloxCostmapLayer", nav2_text)
         self.assertIn("plugin: nav2_costmap_2d::DenoiseLayer", nav2_text)
         self.assertIn("minimal_group_size: 4", nav2_text)
@@ -321,9 +322,17 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('("obstacle_scan", "/oak/rgbd/scan")', launch_text)
         self.assertIn("collision_monitor:", nav2_text)
         self.assertIn("topic: /oak/rgbd/scan", nav2_text)
-        self.assertNotIn("plugin: nav2_costmap_2d::ObstacleLayer", nav2_text)
-        self.assertNotIn("observation_sources: depth_scan", nav2_text)
-        self.assertNotIn("data_type: LaserScan", nav2_text)
+        self.assertIn("plugin: nav2_costmap_2d::ObstacleLayer", nav2_text)
+        self.assertIn("observation_sources: oak_scan", nav2_text)
+        self.assertIn("data_type: LaserScan", nav2_text)
+        self.assertLess(
+            nav2_text.index("obstacle_layer:\n        plugin: nav2_costmap_2d::ObstacleLayer"),
+            nav2_text.index("nvblox_layer:\n        plugin: nvblox::nav2::NvbloxCostmapLayer"),
+        )
+        self.assertLess(
+            nav2_text.index("static_layer:\n        plugin: nav2_costmap_2d::StaticLayer"),
+            nav2_text.rindex("obstacle_layer:\n        plugin: nav2_costmap_2d::ObstacleLayer"),
+        )
         self.assertLess(
             nav2_text.index("nvblox_layer:\n        plugin: nvblox::nav2::NvbloxCostmapLayer"),
             nav2_text.index("denoise_layer:\n        plugin: nav2_costmap_2d::DenoiseLayer"),
@@ -335,15 +344,19 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("progress_checker_plugins: [progress_checker]", nav2_text)
         self.assertIn("goal_checker_plugins: [goal_checker, precise_home_goal_checker]", nav2_text)
         self.assertIn("failure_tolerance: 4.0", nav2_text)
+        self.assertIn("xy_goal_tolerance: 0.25", nav2_text)
+        self.assertIn("yaw_goal_tolerance: 3.14", nav2_text)
         self.assertIn("rotate_to_heading_once: true", nav2_text)
-        self.assertIn("regulated_linear_scaling_min_speed: 0.08", nav2_text)
-        self.assertIn("min_approach_linear_velocity: 0.08", nav2_text)
+        self.assertIn("rotate_to_goal_heading: false", nav2_text)
+        self.assertIn("regulated_linear_scaling_min_speed: 0.04", nav2_text)
+        self.assertIn("min_approach_linear_velocity: 0.04", nav2_text)
+        self.assertIn("approach_velocity_scaling_dist: 0.75", nav2_text)
         self.assertIn("desired_linear_vel: 0.12", nav2_text)
 
     def test_guarded_robot_footprint_preserves_known_pillar_gap(self) -> None:
         nav2_text = NAV2_CONFIG.read_text()
 
-        self.assertGreaterEqual(nav2_text.count("inflation_radius: 0.25"), 2)
+        self.assertGreaterEqual(nav2_text.count("inflation_radius: 0.40"), 2)
         self.assertIn('footprint: "[[0.30, 0.225], [0.30, -0.225], [-0.30, -0.225], [-0.30, 0.225]]"', nav2_text)
         self.assertIn('points: "[[0.45, 0.38], [0.45, -0.38], [-0.45, -0.38], [-0.45, 0.38]]"', nav2_text)
         self.assertIn("cost_scaling_dist: 0.16", nav2_text)
