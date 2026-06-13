@@ -56,14 +56,17 @@ class DepthObstacleScanNode(Node):
         self.declare_parameter("angle_increment_rad", 0.01)
         self.declare_parameter("row_stride", 3)
         self.declare_parameter("col_stride", 2)
-        self.declare_parameter("self_mask_front_m", 0.70)
+        self.declare_parameter("min_points_per_bin", 2)
+        self.declare_parameter("self_mask_front_m", 0.36)
         self.declare_parameter("self_mask_rear_m", 0.34)
-        self.declare_parameter("self_mask_half_width_m", 0.34)
+        self.declare_parameter("self_mask_half_width_m", 0.24)
         self.declare_parameter("stamp_scans_with_current_time", True)
         self.declare_parameter("stale_depth_stop_timeout_s", 0.75)
         self.declare_parameter("watchdog_publish_period_s", 0.20)
         self.declare_parameter("state_publish_period_s", 0.25)
         self.declare_parameter("min_valid_depth_points", 512)
+        self.declare_parameter("max_obstacle_points", 0)
+        self.declare_parameter("max_finite_bins_for_spike", 0)
 
     def _read_config(self) -> DepthObstacleScanConfig:
         return DepthObstacleScanConfig(
@@ -79,6 +82,7 @@ class DepthObstacleScanNode(Node):
             angle_increment_rad=float(self.get_parameter("angle_increment_rad").value),
             row_stride=int(self.get_parameter("row_stride").value),
             col_stride=int(self.get_parameter("col_stride").value),
+            min_points_per_bin=int(self.get_parameter("min_points_per_bin").value),
             self_mask_front_m=float(self.get_parameter("self_mask_front_m").value),
             self_mask_rear_m=float(self.get_parameter("self_mask_rear_m").value),
             self_mask_half_width_m=float(self.get_parameter("self_mask_half_width_m").value),
@@ -112,17 +116,30 @@ class DepthObstacleScanNode(Node):
         scan.scan_time = float(self.get_parameter("scan_time").value)
         scan.range_min = self.config.range_min_m
         scan.range_max = self.config.range_max_m
-        scan.ranges = list(result.ranges)
+        max_obstacle_points = int(self.get_parameter("max_obstacle_points").value)
+        max_finite_bins_for_spike = int(self.get_parameter("max_finite_bins_for_spike").value)
+        finite_bins = sum(1 for value in result.ranges if np.isfinite(value))
+        suppressed_obstacle_spike = (
+            max_obstacle_points > 0
+            and max_finite_bins_for_spike > 0
+            and result.obstacle_points > max_obstacle_points
+            and finite_bins > max_finite_bins_for_spike
+        )
+        scan.ranges = [float("inf") for _ in result.ranges] if suppressed_obstacle_spike else list(result.ranges)
         self._scan_pub.publish(scan)
         self._last_scan_publish_s = monotonic()
         self._publish_state(
             {
-                "status": "real_depth",
+                "status": "suppressed_obstacle_spike" if suppressed_obstacle_spike else "real_depth",
                 "ready": result.valid_depth_points >= int(self.get_parameter("min_valid_depth_points").value),
                 "sampled_points": result.sampled_points,
                 "valid_depth_points": result.valid_depth_points,
                 "projected_points": result.projected_points,
                 "obstacle_points": result.obstacle_points,
+                "finite_bins": finite_bins,
+                "published_obstacle_points": 0 if suppressed_obstacle_spike else result.obstacle_points,
+                "max_obstacle_points": max_obstacle_points,
+                "max_finite_bins_for_spike": max_finite_bins_for_spike,
                 "floor_rejected_points": result.floor_rejected_points,
                 "self_rejected_points": result.self_rejected_points,
                 "min_valid_depth_points": int(self.get_parameter("min_valid_depth_points").value),
@@ -135,7 +152,9 @@ class DepthObstacleScanNode(Node):
             self.get_logger().info(
                 "depth obstacle scan stats: "
                 f"projected={result.projected_points} obstacles={result.obstacle_points} "
-                f"height_rejected={result.floor_rejected_points} self_rejected={result.self_rejected_points}"
+                f"finite_bins={finite_bins} "
+                f"height_rejected={result.floor_rejected_points} self_rejected={result.self_rejected_points} "
+                f"suppressed={suppressed_obstacle_spike}"
             )
 
     def _on_watchdog_timer(self) -> None:

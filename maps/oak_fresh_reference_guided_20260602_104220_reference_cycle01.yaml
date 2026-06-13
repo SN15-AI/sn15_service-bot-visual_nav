@@ -1,0 +1,7 @@
+image: oak_fresh_reference_guided_20260602_104220_reference_cycle01.pgm
+mode: trinary
+resolution: 0.050
+origin: [-0.002, -1.327, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

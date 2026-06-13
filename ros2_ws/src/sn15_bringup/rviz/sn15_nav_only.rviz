@@ -48,13 +48,13 @@ Visualization Manager:
         Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /sn15/static_map
+        Value: /map
       Update Topic:
         Depth: 5
         Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /sn15/static_map_updates
+        Value: /map_updates
       Use Timestamp: false
       Value: true
     - Alpha: 0.25
@@ -111,13 +111,13 @@ Visualization Manager:
         Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /nvblox_node/static_occupancy_grid
+        Value: /sn15/accumulated_oak_map
       Update Topic:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /nvblox_node/static_occupancy_grid_updates
+        Value: /sn15/accumulated_oak_map_updates
       Use Timestamp: false
       Value: false
     - Class: rviz_default_plugins/MarkerArray

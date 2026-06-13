@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QGroupBox>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMetaObject>
 #include <QPushButton>
@@ -28,6 +29,9 @@ public:
   explicit SafetyPanel(QWidget * parent = nullptr)
   : rviz_common::Panel(parent)
   {
+    setFocusPolicy(Qt::StrongFocus);
+    qApp->installEventFilter(this);
+
     auto * layout = new QVBoxLayout;
 
     status_label_ = new QLabel("Home navigator: not connected");
@@ -65,7 +69,7 @@ public:
     stop_button_ = new QPushButton("Stop");
     stop_button_->setMinimumHeight(44);
     stop_button_->setStyleSheet("QPushButton { background-color: #263238; color: white; font-weight: 700; }");
-    teleop_status_label_ = new QLabel("RViz teleop relay: waiting");
+    teleop_status_label_ = new QLabel("RViz teleop relay: waiting. Arrow/WASD starts motion, Space/Esc stops.");
     teleop_status_label_->setWordWrap(true);
     teleop_layout->addWidget(forward_button_, 0, 1);
     teleop_layout->addWidget(left_button_, 1, 0);
@@ -78,23 +82,21 @@ public:
 
     setLayout(layout);
 
-    teleop_keepalive_timer_ = new QTimer(this);
-    teleop_keepalive_timer_->setInterval(250);
-    connect(teleop_keepalive_timer_, &QTimer::timeout, this, [this]() { sendTeleopKeepalive(); });
-
     connect(go_home_button_, &QPushButton::clicked, this, [this]() { sendGoHome(); });
     connect(save_home_button_, &QPushButton::clicked, this, [this]() { sendSaveHome(); });
     connect(unlock_wheels_button_, &QPushButton::clicked, this, [this]() { sendUnlockWheels(); });
     connect(lock_wheels_button_, &QPushButton::clicked, this, [this]() { sendLockWheels(); });
-    connect(forward_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("forward", forward_button_); });
-    connect(back_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("back", back_button_); });
-    connect(left_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("left", left_button_); });
-    connect(right_button_, &QPushButton::pressed, this, [this]() { startTeleopHold("right", right_button_); });
-    connect(forward_button_, &QPushButton::released, this, [this]() { stopTeleopHold(); });
-    connect(back_button_, &QPushButton::released, this, [this]() { stopTeleopHold(); });
-    connect(left_button_, &QPushButton::released, this, [this]() { stopTeleopHold(); });
-    connect(right_button_, &QPushButton::released, this, [this]() { stopTeleopHold(); });
+    connect(forward_button_, &QPushButton::clicked, this, [this]() { startLatchedTeleop("forward"); });
+    connect(back_button_, &QPushButton::clicked, this, [this]() { startLatchedTeleop("back"); });
+    connect(left_button_, &QPushButton::clicked, this, [this]() { startLatchedTeleop("left"); });
+    connect(right_button_, &QPushButton::clicked, this, [this]() { startLatchedTeleop("right"); });
     connect(stop_button_, &QPushButton::clicked, this, [this]() { stopTeleopHold(); });
+  }
+
+  ~SafetyPanel() override
+  {
+    qApp->removeEventFilter(this);
+    stopTeleopHold();
   }
 
   void onInitialize() override
@@ -126,7 +128,57 @@ private:
     auto * button = new QPushButton(text);
     button->setMinimumHeight(44);
     button->setAutoRepeat(false);
+    button->setFocusPolicy(Qt::NoFocus);
     return button;
+  }
+
+  bool eventFilter(QObject * object, QEvent * event) override
+  {
+    if (event->type() == QEvent::KeyPress) {
+      auto * key_event = static_cast<QKeyEvent *>(event);
+      if (handleTeleopKey(key_event)) {
+        return true;
+      }
+    }
+    return rviz_common::Panel::eventFilter(object, event);
+  }
+
+  bool handleTeleopKey(QKeyEvent * event)
+  {
+    std::string command;
+    switch (event->key()) {
+      case Qt::Key_Up:
+      case Qt::Key_W:
+        command = "forward";
+        break;
+      case Qt::Key_Down:
+      case Qt::Key_S:
+        command = "back";
+        break;
+      case Qt::Key_Left:
+      case Qt::Key_A:
+        command = "left";
+        break;
+      case Qt::Key_Right:
+      case Qt::Key_D:
+        command = "right";
+        break;
+      case Qt::Key_Space:
+      case Qt::Key_Escape:
+        command = "stop";
+        break;
+      default:
+        return false;
+    }
+    if (event->isAutoRepeat()) {
+      return true;
+    }
+    if (command == "stop") {
+      stopTeleopHold();
+    } else {
+      startLatchedTeleop(command);
+    }
+    return true;
   }
 
   void sendGoHome()
@@ -272,36 +324,16 @@ private:
     setStatus(label + " requested");
   }
 
-  void startTeleopHold(const std::string & command, QPushButton * button)
+  void startLatchedTeleop(const std::string & command)
   {
     held_teleop_command_ = command;
-    held_teleop_button_ = button;
     requestTeleop(command);
-    if (teleop_keepalive_timer_) {
-      teleop_keepalive_timer_->start();
-    }
   }
 
   void stopTeleopHold()
   {
     held_teleop_command_.clear();
-    held_teleop_button_ = nullptr;
-    if (teleop_keepalive_timer_) {
-      teleop_keepalive_timer_->stop();
-    }
     requestTeleop("stop");
-  }
-
-  void sendTeleopKeepalive()
-  {
-    const bool left_mouse_down = (QApplication::mouseButtons() & Qt::LeftButton) == Qt::LeftButton;
-    if (!left_mouse_down || !held_teleop_button_ || !held_teleop_button_->isDown()) {
-      stopTeleopHold();
-      return;
-    }
-    if (!held_teleop_command_.empty()) {
-      requestTeleop(held_teleop_command_, true);
-    }
   }
 
   void requestTeleop(const std::string & command, bool quiet = false)
@@ -387,8 +419,6 @@ private:
   QPushButton * left_button_ {nullptr};
   QPushButton * right_button_ {nullptr};
   QPushButton * stop_button_ {nullptr};
-  QTimer * teleop_keepalive_timer_ {nullptr};
-  QPushButton * held_teleop_button_ {nullptr};
   rclcpp::Node::SharedPtr node_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr go_home_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr save_home_client_;

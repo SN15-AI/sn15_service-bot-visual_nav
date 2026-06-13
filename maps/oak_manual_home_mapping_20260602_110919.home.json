@@ -1,0 +1,14 @@
+{
+  "format": "sn15_static_map_home_pose_v1",
+  "frame_id": "map",
+  "label": "home",
+  "map_yaml": "/home/sn15/code/chinna/sn15-chinna/maps/oak_manual_home_mapping_20260602_110919.yaml",
+  "pose": {
+    "x_m": 0.01273814681917429,
+    "y_m": -0.024997174739837646,
+    "yaw_deg": 0.25260720403500975,
+    "yaw_rad": 0.004408827424668025
+  },
+  "source": "manual_oak_teleop_mapping_home_pose",
+  "updated_at": "2026-06-02T11:11:20+0530"
+}

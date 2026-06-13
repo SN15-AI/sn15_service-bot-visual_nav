@@ -30,7 +30,9 @@ class VslamGateConfig:
     max_valid_linear_speed_mps: float = 0.75
     max_valid_angular_speed_radps: float = 1.5
     max_valid_position_jump_m: float = 0.35
+    max_distance_from_start_m: float = 0.0
     reseed_after_invalid_s: float = 2.0
+    allow_automatic_reseed: bool = True
 
     def validate(self) -> None:
         if not self.odom_frame:
@@ -51,6 +53,8 @@ class VslamGateConfig:
             raise ValueError("max_valid_angular_speed_radps must be positive")
         if self.max_valid_position_jump_m <= 0.0:
             raise ValueError("max_valid_position_jump_m must be positive")
+        if self.max_distance_from_start_m < 0.0:
+            raise ValueError("max_distance_from_start_m must be non-negative")
         if self.reseed_after_invalid_s <= self.max_odom_age_s:
             raise ValueError("reseed_after_invalid_s must be greater than max_odom_age_s")
 
@@ -103,6 +107,8 @@ class VslamGateState:
         self.last_valid_x_m: float | None = None
         self.last_valid_y_m: float | None = None
         self.last_valid_yaw_rad: float | None = None
+        self.start_x_m: float | None = None
+        self.start_y_m: float | None = None
         self.consecutive_valid = 0
 
     def update_status(self, vo_state: int) -> None:
@@ -134,6 +140,15 @@ class VslamGateState:
         x_m = float(pose.position.x)
         y_m = float(pose.position.y)
         yaw_rad = yaw_from_quaternion(pose.orientation)
+        if self.start_x_m is None or self.start_y_m is None:
+            self.start_x_m = x_m
+            self.start_y_m = y_m
+        distance_from_start_m = sqrt((x_m - self.start_x_m) ** 2 + (y_m - self.start_y_m) ** 2)
+        if self.config.max_distance_from_start_m > 0.0 and distance_from_start_m > self.config.max_distance_from_start_m:
+            return self._reject_transient_outlier(
+                f"odometry distance from start implausible: {distance_from_start_m:.3f}m",
+                q_norm,
+            )
         if self.last_valid_ros_s is not None:
             dt_s = stamp_to_seconds(msg.header.stamp) - self.last_valid_ros_s
             if dt_s <= 0.0:
@@ -147,6 +162,11 @@ class VslamGateState:
             angular_speed_radps = yaw_delta_rad / dt_s
             if distance_m > self.config.max_valid_position_jump_m:
                 if self._last_valid_is_stale(now_wall_s):
+                    if not self.config.allow_automatic_reseed:
+                        return self._reject_transient_outlier(
+                            f"odometry reset rejected; automatic reseed disabled: position jump was {distance_m:.3f}m",
+                            q_norm,
+                        )
                     return self._accept(
                         x_m,
                         y_m,

@@ -102,6 +102,29 @@ class VslamGateCoreTests(TestCase):
         self.assertFalse(reseeded.ready)
         self.assertIn("reseeded", reseeded.reason)
 
+    def test_can_disable_automatic_reseed_after_persistent_odometry_reset(self) -> None:
+        state = VslamGateState(
+            VslamGateConfig(
+                required_consecutive_valid=2,
+                max_valid_position_jump_m=0.35,
+                reseed_after_invalid_s=2.0,
+                allow_automatic_reseed=False,
+            )
+        )
+        state.update_status(VSLAM_SUCCESS)
+
+        first = state.evaluate(odom_msg(x=0.0, stamp_s=10), now_ros_s=10.1, now_wall_s=1.0)
+        second = state.evaluate(odom_msg(x=0.01, stamp_s=11), now_ros_s=11.1, now_wall_s=2.0)
+        jump = state.evaluate(odom_msg(x=12.0, stamp_s=12), now_ros_s=12.1, now_wall_s=2.5)
+        persistent_reset = state.evaluate(odom_msg(x=12.0, stamp_s=13), now_ros_s=13.1, now_wall_s=4.1)
+
+        self.assertFalse(first.ready)
+        self.assertTrue(second.ready)
+        self.assertFalse(jump.valid)
+        self.assertFalse(persistent_reset.valid)
+        self.assertTrue(persistent_reset.ready)
+        self.assertIn("automatic reseed disabled", persistent_reset.reason)
+
     def test_rejects_implausible_linear_speed(self) -> None:
         state = VslamGateState(
             VslamGateConfig(
@@ -119,6 +142,25 @@ class VslamGateCoreTests(TestCase):
         self.assertFalse(fast.valid)
         self.assertTrue(fast.ready)
         self.assertIn("linear speed", fast.reason)
+
+    def test_rejects_implausible_distance_from_start(self) -> None:
+        state = VslamGateState(
+            VslamGateConfig(
+                required_consecutive_valid=1,
+                max_valid_position_jump_m=20.0,
+                max_valid_linear_speed_mps=20.0,
+                max_distance_from_start_m=5.0,
+            )
+        )
+        state.update_status(VSLAM_SUCCESS)
+
+        first = state.evaluate(odom_msg(x=0.0, stamp_s=10), now_ros_s=10.1, now_wall_s=1.0)
+        far = state.evaluate(odom_msg(x=6.0, stamp_s=11), now_ros_s=11.1, now_wall_s=2.0)
+
+        self.assertTrue(first.ready)
+        self.assertFalse(far.valid)
+        self.assertTrue(far.ready)
+        self.assertIn("distance from start", far.reason)
 
     def test_transient_outlier_does_not_reset_consecutive_valid_pose_history(self) -> None:
         state = VslamGateState(

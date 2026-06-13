@@ -32,9 +32,10 @@ class DepthObstacleScanConfig:
     angle_increment_rad: float = 0.01
     row_stride: int = 3
     col_stride: int = 2
-    self_mask_front_m: float = 0.70
+    min_points_per_bin: int = 2
+    self_mask_front_m: float = 0.36
     self_mask_rear_m: float = 0.34
-    self_mask_half_width_m: float = 0.34
+    self_mask_half_width_m: float = 0.24
 
     def validate(self) -> None:
         if self.min_obstacle_height_m < 0.0:
@@ -49,6 +50,8 @@ class DepthObstacleScanConfig:
             raise ValueError("angle_increment_rad must be positive")
         if self.row_stride <= 0 or self.col_stride <= 0:
             raise ValueError("row_stride and col_stride must be positive")
+        if self.min_points_per_bin <= 0:
+            raise ValueError("min_points_per_bin must be positive")
         if self.self_mask_front_m < 0.0 or self.self_mask_rear_m < 0.0 or self.self_mask_half_width_m < 0.0:
             raise ValueError("self mask dimensions must be non-negative")
 
@@ -123,6 +126,9 @@ def depth_to_obstacle_scan(
         )
         indices = np.clip(indices, 0, bin_count - 1)
         np.minimum.at(ranges, indices, planar_range[keep].astype(np.float32, copy=False))
+        if config.min_points_per_bin > 1:
+            counts = np.bincount(indices, minlength=bin_count)
+            ranges[counts < config.min_points_per_bin] = np.inf
 
     return ObstacleScanResult(
         ranges=tuple(float(value) for value in ranges),

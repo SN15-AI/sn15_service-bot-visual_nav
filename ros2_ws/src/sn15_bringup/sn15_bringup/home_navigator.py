@@ -9,8 +9,8 @@ from typing import Any
 from action_msgs.msg import GoalInfo, GoalStatus
 from action_msgs.srv import CancelGoal
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import Twist
-from nav2_msgs.action import NavigateToPose
+from geometry_msgs.msg import PoseStamped, Twist
+from nav2_msgs.action import ComputePathToPose, NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
 import rclpy
 from rclpy.action import ActionClient
@@ -159,11 +159,51 @@ def local_pose_alignment_duration_budget_s(
     return max(min_duration_s, min(max_duration_s, budget_s))
 
 
+def select_path_staging_waypoint(
+    path_xy: list[tuple[float, float]],
+    *,
+    target_distance_m: float,
+    min_distance_m: float,
+    max_distance_m: float,
+    min_remaining_distance_m: float,
+) -> tuple[float, float, float, float] | None:
+    """Select a short waypoint along a global path for near-obstacle starts."""
+    if len(path_xy) < 2:
+        return None
+    target_distance_m = max(min_distance_m, min(target_distance_m, max_distance_m))
+    cumulative_m = 0.0
+    usable_segments: list[tuple[float, float, float, float, float, float]] = []
+    prev_x, prev_y = path_xy[0]
+    for x_m, y_m in path_xy[1:]:
+        segment_m = hypot(x_m - prev_x, y_m - prev_y)
+        if segment_m > 1e-4:
+            usable_segments.append((prev_x, prev_y, x_m, y_m, cumulative_m, segment_m))
+            cumulative_m += segment_m
+        prev_x, prev_y = x_m, y_m
+    if cumulative_m < min_distance_m + max(0.0, min_remaining_distance_m):
+        return None
+    target_distance_m = min(target_distance_m, cumulative_m - max(0.0, min_remaining_distance_m))
+    if target_distance_m < min_distance_m:
+        return None
+    for start_x, start_y, end_x, end_y, start_distance_m, segment_m in usable_segments:
+        end_distance_m = start_distance_m + segment_m
+        if end_distance_m < target_distance_m:
+            continue
+        ratio = (target_distance_m - start_distance_m) / segment_m
+        ratio = max(0.0, min(1.0, ratio))
+        x_m = start_x + ratio * (end_x - start_x)
+        y_m = start_y + ratio * (end_y - start_y)
+        yaw_rad = atan2(end_y - start_y, end_x - start_x)
+        return x_m, y_m, yaw_rad, target_distance_m
+    return None
+
+
 class HomeNavigator(Node):
     def __init__(self) -> None:
         super().__init__("sn15_home_navigator")
         self.declare_parameter("home_path", "/home/sn15/code/sn15-chinna/maps/vijayawada_office_keepout_mask.home.json")
         self.declare_parameter("action_server", "navigate_to_pose")
+        self.declare_parameter("compute_path_action_server", "compute_path_to_pose")
         self.declare_parameter("cancel_service", "/navigate_to_pose/_action/cancel_goal")
         self.declare_parameter("current_pose_topic", "/sn15_map_odom_anchor/state")
         self.declare_parameter("cmd_vel_topic", "/cmd_vel_nav")
@@ -228,8 +268,21 @@ class HomeNavigator(Node):
         self.declare_parameter("nav2_home_distance_growth_timeout_s", 10.0)
         self.declare_parameter("nav2_home_rotate_only_timeout_s", 24.0)
         self.declare_parameter("nav2_home_cmd_passthrough_timeout_s", 2.0)
+        self.declare_parameter("path_staging_enabled", True)
+        self.declare_parameter("path_staging_min_goal_distance_m", 1.20)
+        self.declare_parameter("path_staging_target_distance_m", 0.70)
+        self.declare_parameter("path_staging_min_distance_m", 0.35)
+        self.declare_parameter("path_staging_max_distance_m", 1.00)
+        self.declare_parameter("path_staging_min_remaining_distance_m", 0.60)
+        self.declare_parameter("path_staging_planner_id", "GridBased")
+        self.declare_parameter("path_staging_timeout_s", 3.0)
 
         self._nav_client = ActionClient(self, NavigateToPose, str(self.get_parameter("action_server").value))
+        self._path_client = ActionClient(
+            self,
+            ComputePathToPose,
+            str(self.get_parameter("compute_path_action_server").value),
+        )
         self._cancel_client = self.create_client(CancelGoal, str(self.get_parameter("cancel_service").value))
         self._stop_clients = [
             self.create_client(Trigger, str(service_name))
@@ -281,6 +334,10 @@ class HomeNavigator(Node):
         self._pending_cancel_started_s: float | None = None
         self._pending_preflight_futures: list[tuple[str, Any]] = []
         self._pending_preflight_started_s: float | None = None
+        self._pending_path_final_goal: NavigateToPose.Goal | None = None
+        self._pending_path_goal_future: Any | None = None
+        self._pending_path_result_future: Any | None = None
+        self._pending_path_started_s: float | None = None
         self._latest_pose: tuple[float, float, float] | None = None
         self._latest_pose_wall_s: float | None = None
         self._latest_nav_cmd: Twist | None = None
@@ -295,6 +352,8 @@ class HomeNavigator(Node):
         self._local_align_last_progress_error: float | None = None
         self._local_align_last_progress_s: float | None = None
         self._local_align_last_progress_phase: str | None = None
+        self._active_nav2_home_phase = "final"
+        self._active_nav2_home_followup_goal: NavigateToPose.Goal | None = None
         self.get_logger().info("SN15 home navigator ready")
 
     def _on_save_home(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
@@ -332,6 +391,7 @@ class HomeNavigator(Node):
         self._pending_cancel_started_s = None
         self._pending_preflight_futures = []
         self._pending_preflight_started_s = None
+        self._clear_pending_path_staging()
         response.success = True
         response.message = (
             f"go home queued via {self._pending_mode}: "
@@ -349,6 +409,7 @@ class HomeNavigator(Node):
         self._pending_cancel_started_s = None
         self._pending_preflight_futures = []
         self._pending_preflight_started_s = None
+        self._clear_pending_path_staging()
         self._clear_active_nav2_home_tracking()
         self._finish_local_pose_alignment("save_home_stop", "save-home requested; stopping local pose alignment")
         self._stop_manual_and_missions()
@@ -375,6 +436,8 @@ class HomeNavigator(Node):
             return
         if self._active_goal is not None:
             self._tick_nav2_home_progress_watchdog()
+        if self._pending_path_final_goal is not None:
+            self._tick_pending_path_staging()
         if self._pending_goal is None:
             return
         if self._pending_cancel_future is not None:
@@ -434,11 +497,29 @@ class HomeNavigator(Node):
             self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
             self._start_local_pose_alignment(goal)
             return
+        if mode == "nav2" and self._should_use_path_staging(goal):
+            self._begin_path_staging(goal)
+            return
         if not self._nav_client.server_is_ready():
             self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
             self._publish_state("rejected", "NavigateToPose action server is not ready")
             return
+        self._dispatch_nav2_goal(goal, phase="final")
+
+    def _dispatch_nav2_goal(
+        self,
+        goal: NavigateToPose.Goal,
+        *,
+        phase: str,
+        followup_goal: NavigateToPose.Goal | None = None,
+    ) -> None:
+        if not self._nav_client.server_is_ready():
+            self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
+            self._publish_state("rejected", f"NavigateToPose action server is not ready for {phase} goal")
+            return
         self._select_goal_checker(str(self.get_parameter("home_goal_checker_id").value))
+        if phase == "stage":
+            self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
         self._active_nav2_home_goal = goal
         self._active_nav2_home_started_s = monotonic()
         current_distance_m = self._distance_to_goal(goal)
@@ -450,11 +531,13 @@ class HomeNavigator(Node):
         self._active_nav2_home_distance_growth_started_s = None
         self._active_nav2_home_last_progress_s = monotonic()
         self._active_nav2_home_cancel_future = None
+        self._active_nav2_home_phase = phase
+        self._active_nav2_home_followup_goal = followup_goal
         future = self._nav_client.send_goal_async(goal)
         future.add_done_callback(self._on_goal_response)
         self._publish_state(
             "requested",
-            "go home requested: "
+            f"go home {phase} requested: "
             f"x={goal.pose.pose.position.x:.3f}, y={goal.pose.pose.position.y:.3f}, "
             f"frame={goal.pose.header.frame_id}",
         )
@@ -477,6 +560,135 @@ class HomeNavigator(Node):
         goal.pose.pose.orientation.z = sin(yaw / 2.0)
         goal.pose.pose.orientation.w = cos(yaw / 2.0)
         return goal
+
+    def _should_use_path_staging(self, goal: NavigateToPose.Goal) -> bool:
+        if not bool(self.get_parameter("path_staging_enabled").value):
+            return False
+        distance_m = self._distance_to_goal(goal)
+        if distance_m is None:
+            return False
+        return distance_m >= float(self.get_parameter("path_staging_min_goal_distance_m").value)
+
+    def _begin_path_staging(self, final_goal: NavigateToPose.Goal) -> None:
+        if not self._path_client.server_is_ready():
+            self._publish_state(
+                "planning_stage_unavailable",
+                "ComputePathToPose action server is unavailable; dispatching final home goal directly",
+            )
+            self._dispatch_nav2_goal(final_goal, phase="final")
+            return
+        self._pending_path_final_goal = final_goal
+        self._pending_path_started_s = monotonic()
+        request = ComputePathToPose.Goal()
+        request.goal = final_goal.pose
+        request.goal.header.stamp = self.get_clock().now().to_msg()
+        request.planner_id = str(self.get_parameter("path_staging_planner_id").value)
+        request.use_start = False
+        self._pending_path_goal_future = self._path_client.send_goal_async(request)
+        self._pending_path_goal_future.add_done_callback(self._on_path_stage_goal_response)
+        self._pending_path_result_future = None
+        self._publish_state(
+            "planning_stage",
+            "computing Nav2 global path before selecting a short vision-safe staging waypoint",
+        )
+
+    def _tick_pending_path_staging(self) -> None:
+        started_s = self._pending_path_started_s or monotonic()
+        if monotonic() - started_s <= float(self.get_parameter("path_staging_timeout_s").value):
+            return
+        final_goal = self._pending_path_final_goal
+        self._clear_pending_path_staging()
+        if final_goal is not None:
+            self._publish_state(
+                "planning_stage_timeout",
+                "ComputePathToPose staging timed out; dispatching final home goal directly",
+            )
+            self._dispatch_nav2_goal(final_goal, phase="final")
+
+    def _clear_pending_path_staging(self) -> None:
+        self._pending_path_final_goal = None
+        self._pending_path_goal_future = None
+        self._pending_path_result_future = None
+        self._pending_path_started_s = None
+
+    def _on_path_stage_goal_response(self, future: Any) -> None:
+        final_goal = self._pending_path_final_goal
+        if final_goal is None:
+            return
+        try:
+            goal_handle = future.result()
+        except Exception as exc:
+            self._clear_pending_path_staging()
+            self._publish_state("planning_stage_failed", f"ComputePathToPose request failed: {exc}; dispatching final goal")
+            self._dispatch_nav2_goal(final_goal, phase="final")
+            return
+        if not goal_handle.accepted:
+            self._clear_pending_path_staging()
+            self._publish_state("planning_stage_rejected", "ComputePathToPose rejected staging request; dispatching final goal")
+            self._dispatch_nav2_goal(final_goal, phase="final")
+            return
+        self._pending_path_result_future = goal_handle.get_result_async()
+        self._pending_path_result_future.add_done_callback(self._on_path_stage_result)
+
+    def _on_path_stage_result(self, future: Any) -> None:
+        final_goal = self._pending_path_final_goal
+        if final_goal is None:
+            return
+        self._clear_pending_path_staging()
+        try:
+            result = future.result()
+        except Exception as exc:
+            self._publish_state("planning_stage_failed", f"ComputePathToPose result failed: {exc}; dispatching final goal")
+            self._dispatch_nav2_goal(final_goal, phase="final")
+            return
+        nav_result = result.result
+        error_code = getattr(nav_result, "error_code", 0)
+        path = getattr(nav_result, "path", None)
+        poses = list(getattr(path, "poses", []) or [])
+        if result.status != GoalStatus.STATUS_SUCCEEDED or error_code not in (None, 0) or len(poses) < 2:
+            self._publish_state(
+                "planning_stage_failed",
+                f"ComputePathToPose returned status={result.status} error_code={error_code}; dispatching final goal",
+            )
+            self._dispatch_nav2_goal(final_goal, phase="final")
+            return
+        waypoint = self._select_stage_pose_from_path(poses)
+        if waypoint is None:
+            self._publish_state(
+                "planning_stage_skipped",
+                f"global path has {len(poses)} poses but no useful intermediate waypoint; dispatching final goal",
+            )
+            self._dispatch_nav2_goal(final_goal, phase="final")
+            return
+        stage_goal, staged_distance_m = waypoint
+        self._publish_state(
+            "planning_stage_ready",
+            f"selected staged waypoint {staged_distance_m:.2f}m along global path: "
+            f"x={stage_goal.pose.pose.position.x:.3f}, y={stage_goal.pose.pose.position.y:.3f}",
+        )
+        self._dispatch_nav2_goal(stage_goal, phase="stage", followup_goal=final_goal)
+
+    def _select_stage_pose_from_path(self, poses: list[PoseStamped]) -> tuple[NavigateToPose.Goal, float] | None:
+        path_xy = [(float(pose.pose.position.x), float(pose.pose.position.y)) for pose in poses]
+        waypoint = select_path_staging_waypoint(
+            path_xy,
+            target_distance_m=float(self.get_parameter("path_staging_target_distance_m").value),
+            min_distance_m=float(self.get_parameter("path_staging_min_distance_m").value),
+            max_distance_m=float(self.get_parameter("path_staging_max_distance_m").value),
+            min_remaining_distance_m=float(self.get_parameter("path_staging_min_remaining_distance_m").value),
+        )
+        if waypoint is None:
+            return None
+        x_m, y_m, yaw_rad, staged_distance_m = waypoint
+        goal = NavigateToPose.Goal()
+        goal.pose.header.frame_id = poses[0].header.frame_id or "map"
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x = x_m
+        goal.pose.pose.position.y = y_m
+        goal.pose.pose.position.z = 0.0
+        goal.pose.pose.orientation.z = sin(yaw_rad / 2.0)
+        goal.pose.pose.orientation.w = cos(yaw_rad / 2.0)
+        return goal, staged_distance_m
 
     def _on_current_pose(self, msg: String) -> None:
         try:
@@ -913,6 +1125,8 @@ class HomeNavigator(Node):
         self._active_nav2_home_passthrough_blocked_started_s = None
         self._active_nav2_home_last_progress_s = None
         self._active_nav2_home_cancel_future = None
+        self._active_nav2_home_phase = "final"
+        self._active_nav2_home_followup_goal = None
 
     def _on_goal_result(self, future) -> None:
         try:
@@ -922,14 +1136,40 @@ class HomeNavigator(Node):
             self._clear_active_nav2_home_tracking()
             self._publish_state("failed", f"go home result failed: {exc}")
             return
-        self._clear_active_nav2_home_tracking()
+        phase = self._active_nav2_home_phase
+        followup_goal = self._active_nav2_home_followup_goal
         nav_result = result.result
         error_code = getattr(nav_result, "error_code", None)
         error_msg = getattr(nav_result, "error_msg", "")
-        state = "finished" if result.status == GoalStatus.STATUS_SUCCEEDED and error_code in (None, 0) else "failed"
+        succeeded = result.status == GoalStatus.STATUS_SUCCEEDED and error_code in (None, 0)
+        self._clear_active_nav2_home_tracking()
+        if phase == "stage" and followup_goal is not None and succeeded:
+            self._pending_goal = followup_goal
+            self._pending_mode = "nav2_final"
+            self._pending_ready_at_s = None
+            self._pending_cancel_future = None
+            self._pending_cancel_started_s = None
+            self._pending_preflight_futures = []
+            self._pending_preflight_started_s = None
+            self._publish_state("stage_finished", "staged waypoint reached; queuing final saved home goal")
+            return
+        if phase == "stage" and followup_goal is not None and not succeeded:
+            self._pending_goal = followup_goal
+            self._pending_mode = "nav2_final"
+            self._pending_ready_at_s = None
+            self._pending_cancel_future = None
+            self._pending_cancel_started_s = None
+            self._pending_preflight_futures = []
+            self._pending_preflight_started_s = None
+            self._publish_state(
+                "stage_failed",
+                f"staged waypoint failed status={result.status} error_code={error_code}; trying final saved home goal once",
+            )
+            return
+        state = "finished" if succeeded else "failed"
         self._publish_state(
             state,
-            f"go home completed with status={result.status} error_code={error_code} error_msg={error_msg!r}",
+            f"go home {phase} completed with status={result.status} error_code={error_code} error_msg={error_msg!r}",
         )
         self._select_goal_checker(str(self.get_parameter("default_goal_checker_id").value))
 
@@ -944,6 +1184,15 @@ class HomeNavigator(Node):
             "local_pose_align_active",
             "requested",
             "accepted",
+            "planning_stage",
+            "planning_stage_ready",
+            "planning_stage_skipped",
+            "planning_stage_failed",
+            "planning_stage_rejected",
+            "planning_stage_timeout",
+            "planning_stage_unavailable",
+            "stage_finished",
+            "stage_failed",
             "finished",
             "failed",
             "rejected",

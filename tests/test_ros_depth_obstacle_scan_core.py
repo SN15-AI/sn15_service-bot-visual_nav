@@ -26,6 +26,7 @@ class DepthObstacleScanCoreTests(TestCase):
             angle_increment_rad=0.1,
             row_stride=1,
             col_stride=1,
+            min_points_per_bin=1,
             self_mask_front_m=0.0,
             self_mask_rear_m=0.0,
             self_mask_half_width_m=0.0,
@@ -52,6 +53,7 @@ class DepthObstacleScanCoreTests(TestCase):
             angle_increment_rad=0.1,
             row_stride=1,
             col_stride=1,
+            min_points_per_bin=1,
             self_mask_front_m=0.0,
             self_mask_rear_m=0.0,
             self_mask_half_width_m=0.0,
@@ -114,7 +116,7 @@ class DepthObstacleScanCoreTests(TestCase):
         self.assertEqual(result.obstacle_points, 0)
         self.assertEqual(result.self_rejected_points, 1)
 
-    def test_default_mask_rejects_near_field_depth_artifacts_inside_emergency_zone(self) -> None:
+    def test_default_mask_keeps_obstacles_in_front_of_robot_body(self) -> None:
         depth = np.zeros((5, 5), dtype=np.float32)
         depth[2, 2] = 0.36
         cfg = DepthObstacleScanConfig(
@@ -133,12 +135,43 @@ class DepthObstacleScanCoreTests(TestCase):
 
         result = depth_to_obstacle_scan(depth, CameraIntrinsics(fx=100.0, fy=100.0, cx=2.0, cy=2.0), cfg)
 
-        self.assertEqual(result.obstacle_points, 0)
-        self.assertEqual(result.self_rejected_points, 1)
+        self.assertEqual(result.obstacle_points, 1)
+        self.assertEqual(result.self_rejected_points, 0)
+
+    def test_filters_scan_bins_without_enough_depth_support(self) -> None:
+        depth = np.zeros((5, 7), dtype=np.float32)
+        depth[2, 3] = 1.0
+        depth[2, 4] = 1.0
+        cfg = DepthObstacleScanConfig(
+            camera_z_m=0.45,
+            min_obstacle_height_m=0.10,
+            max_obstacle_height_m=1.2,
+            angle_min_rad=-0.5,
+            angle_max_rad=0.5,
+            angle_increment_rad=0.2,
+            row_stride=1,
+            col_stride=1,
+            min_points_per_bin=2,
+            self_mask_front_m=0.0,
+            self_mask_rear_m=0.0,
+            self_mask_half_width_m=0.0,
+        )
+
+        supported = depth_to_obstacle_scan(depth, CameraIntrinsics(fx=100.0, fy=100.0, cx=3.0, cy=2.0), cfg)
+
+        self.assertTrue(any(np.isfinite(value) for value in supported.ranges))
+
+        depth[2, 4] = 0.0
+        unsupported = depth_to_obstacle_scan(depth, CameraIntrinsics(fx=100.0, fy=100.0, cx=3.0, cy=2.0), cfg)
+
+        self.assertEqual(unsupported.obstacle_points, 1)
+        self.assertTrue(all(np.isinf(value) for value in unsupported.ranges))
 
     def test_rejects_invalid_config(self) -> None:
         with self.assertRaisesRegex(ValueError, "min_obstacle_height"):
             DepthObstacleScanConfig(min_obstacle_height_m=-0.1).validate()
+        with self.assertRaisesRegex(ValueError, "min_points_per_bin"):
+            DepthObstacleScanConfig(min_points_per_bin=0).validate()
 
     def test_blocked_stop_scan_ranges_fill_every_bin_at_range_min(self) -> None:
         cfg = DepthObstacleScanConfig(angle_min_rad=-0.2, angle_max_rad=0.2, angle_increment_rad=0.2, range_min_m=0.15)

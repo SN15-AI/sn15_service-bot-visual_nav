@@ -60,11 +60,14 @@ class VslamOdometryGate(Node):
         self.declare_parameter("max_valid_linear_speed_mps", 0.75)
         self.declare_parameter("max_valid_angular_speed_radps", 1.5)
         self.declare_parameter("max_valid_position_jump_m", 0.35)
+        self.declare_parameter("max_distance_from_start_m", 0.0)
         self.declare_parameter("reseed_after_invalid_s", 2.0)
+        self.declare_parameter("allow_automatic_reseed", True)
         self.declare_parameter("health_period_s", 0.5)
         self.declare_parameter("tf_republish_period_s", 0.05)
         self.declare_parameter("max_tf_republish_age_s", 0.75)
         self.declare_parameter("republish_held_odometry", True)
+        self.declare_parameter("publish_tf", True)
         self.declare_parameter("motion_command_timeout_s", 0.50)
         self.declare_parameter("pure_rotation_linear_epsilon_mps", 0.02)
         self.declare_parameter("pure_rotation_angular_min_radps", 0.04)
@@ -82,7 +85,9 @@ class VslamOdometryGate(Node):
             max_valid_linear_speed_mps=float(self.get_parameter("max_valid_linear_speed_mps").value),
             max_valid_angular_speed_radps=float(self.get_parameter("max_valid_angular_speed_radps").value),
             max_valid_position_jump_m=float(self.get_parameter("max_valid_position_jump_m").value),
+            max_distance_from_start_m=float(self.get_parameter("max_distance_from_start_m").value),
             reseed_after_invalid_s=float(self.get_parameter("reseed_after_invalid_s").value),
+            allow_automatic_reseed=bool(self.get_parameter("allow_automatic_reseed").value),
         )
 
     def _on_status(self, msg: VisualSlamStatus) -> None:
@@ -179,7 +184,8 @@ class VslamOdometryGate(Node):
             msg.header.stamp = self.get_clock().now().to_msg()
         if publish_odometry:
             self._odom_pub.publish(msg)
-        self._tf_broadcaster.sendTransform(_odom_to_transform(msg))
+        if bool(self.get_parameter("publish_tf").value):
+            self._tf_broadcaster.sendTransform(_odom_to_transform(msg))
 
     def _last_trusted_odom_is_fresh(self) -> bool:
         if self.state.last_valid_wall_s is None:

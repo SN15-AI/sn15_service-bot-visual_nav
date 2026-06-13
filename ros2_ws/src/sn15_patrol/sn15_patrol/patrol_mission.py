@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+from dataclasses import asdict
+import json
+from time import monotonic
+from typing import Any
+
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import NavigateToPose
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import String
+from std_srvs.srv import Trigger
+
+from sn15_patrol.patrol_mission_core import (
+    PatrolMissionConfig,
+    PatrolRoute,
+    PatrolWaypoint,
+    load_patrol_route,
+    yaw_to_quaternion_z_w,
+)
+
+
+class PatrolMissionNode(Node):
+    def __init__(self) -> None:
+        super().__init__("sn15_patrol_mission")
+        self._declare_parameters()
+        self.config = self._read_config()
+        self.config.validate()
+        self._state_pub = self.create_publisher(String, "~/state", 10)
+        self._start_srv = self.create_service(Trigger, "~/start", self._on_start)
+        self._stop_srv = self.create_service(Trigger, "~/stop", self._on_stop)
+        self._reload_srv = self.create_service(Trigger, "~/reload", self._on_reload)
+        self._client = ActionClient(self, NavigateToPose, self.config.action_server)
+        self._goal_handle: Any | None = None
+        self._route: PatrolRoute | None = None
+        self._active = False
+        self._waypoint_index = 0
+        self._loop_count = 0
+        self._auto_start_done = False
+        self._last_vslam_health_s: float | None = None
+        self._vslam_ready = False
+        self._last_vslam_reason = "VSLAM gate has not published"
+        self._last_supervisor_state_s: float | None = None
+        self._supervisor_ready = False
+        self._last_supervisor_reason = "navigation supervisor has not published"
+        self._goal_started_s: float | None = None
+        self._wait_timer: rclpy.timer.Timer | None = None
+        self._status_timer = self.create_timer(1.0, self._publish_periodic_state)
+        self._auto_timer = self.create_timer(max(self.config.auto_start_delay_s, 0.1), self._on_auto_start)
+        self._watchdog_timer = self.create_timer(0.5, self._on_watchdog)
+        self._health_sub = self.create_subscription(String, self.config.vslam_health_topic, self._on_vslam_health, 10)
+        supervisor_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self._supervisor_sub = self.create_subscription(String, self.config.navigation_supervisor_topic, self._on_supervisor_state, supervisor_qos)
+        self._reload_route()
+        self._publish_state("ready", detail="patrol mission node started")
+
+    def _declare_parameters(self) -> None:
+        self.declare_parameter("enabled", False)
+        self.declare_parameter("patrol_confirm", "")
+        self.declare_parameter("points_path", "")
+        self.declare_parameter("frame_id", "map")
+        self.declare_parameter("action_server", "navigate_to_pose")
+        self.declare_parameter("behavior_tree", "")
+        self.declare_parameter("server_timeout_s", 10.0)
+        self.declare_parameter("auto_start", False)
+        self.declare_parameter("auto_start_delay_s", 3.0)
+        self.declare_parameter("wait_at_waypoint_s", 1.0)
+        self.declare_parameter("goal_timeout_s", 0.0)
+        self.declare_parameter("loop", True)
+        self.declare_parameter("require_vslam_ready", True)
+        self.declare_parameter("vslam_health_topic", "/sn15_vslam_gate/health")
+        self.declare_parameter("vslam_health_timeout_s", 2.0)
+        self.declare_parameter("require_navigation_supervisor_ready", True)
+        self.declare_parameter("navigation_supervisor_topic", "/sn15_navigation_supervisor/state")
+        self.declare_parameter("navigation_supervisor_timeout_s", 2.0)
+
+    def _read_config(self) -> PatrolMissionConfig:
+        return PatrolMissionConfig(
+            enabled=bool(self.get_parameter("enabled").value),
+            patrol_confirm=str(self.get_parameter("patrol_confirm").value),
+            points_path=str(self.get_parameter("points_path").value),
+            frame_id=str(self.get_parameter("frame_id").value),
+            action_server=str(self.get_parameter("action_server").value),
+            behavior_tree=str(self.get_parameter("behavior_tree").value),
+            server_timeout_s=float(self.get_parameter("server_timeout_s").value),
+            auto_start=bool(self.get_parameter("auto_start").value),
+            auto_start_delay_s=float(self.get_parameter("auto_start_delay_s").value),
+            wait_at_waypoint_s=float(self.get_parameter("wait_at_waypoint_s").value),
+            goal_timeout_s=float(self.get_parameter("goal_timeout_s").value),
+            loop=bool(self.get_parameter("loop").value),
+            require_vslam_ready=bool(self.get_parameter("require_vslam_ready").value),
+            vslam_health_topic=str(self.get_parameter("vslam_health_topic").value),
+            vslam_health_timeout_s=float(self.get_parameter("vslam_health_timeout_s").value),
+            require_navigation_supervisor_ready=bool(self.get_parameter("require_navigation_supervisor_ready").value),
+            navigation_supervisor_topic=str(self.get_parameter("navigation_supervisor_topic").value),
+            navigation_supervisor_timeout_s=float(self.get_parameter("navigation_supervisor_timeout_s").value),
+        )
+
+    def _reload_route(self) -> None:
+        self._route = load_patrol_route(
+            self.config.points_path,
+            default_frame_id=self.config.frame_id,
+            default_loop=self.config.loop,
+        )
+
+    def _on_vslam_health(self, msg: String) -> None:
+        try:
+            payload = json.loads(msg.data)
+        except json.JSONDecodeError:
+            self._vslam_ready = False
+            self._last_vslam_reason = "invalid VSLAM health JSON"
+            self._last_vslam_health_s = monotonic()
+            return
+        self._vslam_ready = bool(payload.get("ready", False))
+        self._last_vslam_reason = str(payload.get("reason", ""))
+        self._last_vslam_health_s = monotonic()
+
+    def _on_supervisor_state(self, msg: String) -> None:
+        try:
+            payload = json.loads(msg.data)
+        except json.JSONDecodeError:
+            self._supervisor_ready = False
+            self._last_supervisor_reason = "invalid navigation supervisor JSON"
+            self._last_supervisor_state_s = monotonic()
+            return
+        self._supervisor_ready = bool(payload.get("ready", False))
+        self._last_supervisor_reason = str(payload.get("reason", ""))
+        self._last_supervisor_state_s = monotonic()
+
+    def _on_auto_start(self) -> None:
+        if self._auto_start_done or not self.config.auto_start:
+            return
+        self._auto_start_done = True
+        self._start_patrol(source="auto_start")
+
+    def _on_start(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        ok, message = self._start_patrol(source="service")
+        response.success = ok
+        response.message = message
+        return response
+
+    def _on_stop(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        ok, message = self._stop_patrol("service")
+        response.success = ok
+        response.message = message
+        return response
+
+    def _on_reload(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        if self._active:
+            response.success = False
+            response.message = "stop patrol before reloading points"
+            return response
+        try:
+            self._reload_route()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            self._publish_state("reload_failed", detail=str(exc))
+            response.success = False
+            response.message = str(exc)
+            return response
+        response.success = True
+        response.message = "patrol points reloaded"
+        self._publish_state("reloaded", route=self._route_payload())
+        return response
+
+    def _start_patrol(self, source: str) -> tuple[bool, str]:
+        if not self.config.enabled:
+            self._publish_state("rejected", detail="patrol mission is not enabled")
+            return False, "patrol mission is not enabled"
+        if self._active:
+            return False, "patrol already active"
+        readiness_error = self._readiness_error()
+        if readiness_error:
+            self._publish_state("rejected", detail=readiness_error)
+            return False, readiness_error
+        try:
+            self._reload_route()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            self._publish_state("rejected", detail=f"failed to load patrol points: {exc}")
+            return False, str(exc)
+        if not self._client.wait_for_server(timeout_sec=self.config.server_timeout_s):
+            detail = f"action server unavailable: {self.config.action_server}"
+            self._publish_state("rejected", detail=detail)
+            return False, detail
+        self._active = True
+        self._waypoint_index = 0
+        self._loop_count = 0
+        self._publish_state("starting", detail=source, route=self._route_payload())
+        self._send_current_goal()
+        return True, "patrol started"
+
+    def _readiness_error(self) -> str | None:
+        if self.config.require_vslam_ready:
+            if self._last_vslam_health_s is None:
+                return "VSLAM gate has not published health"
+            health_age_s = monotonic() - self._last_vslam_health_s
+            if health_age_s > self.config.vslam_health_timeout_s:
+                return f"VSLAM gate health is stale: {health_age_s:.3f}s"
+            if not self._vslam_ready:
+                return f"VSLAM gate is not ready: {self._last_vslam_reason}"
+        if self.config.require_navigation_supervisor_ready:
+            if self._last_supervisor_state_s is None:
+                return "navigation supervisor has not published"
+            state_age_s = monotonic() - self._last_supervisor_state_s
+            if state_age_s > self.config.navigation_supervisor_timeout_s:
+                return f"navigation supervisor state is stale: {state_age_s:.3f}s"
+            if not self._supervisor_ready:
+                return f"navigation supervisor is not ready: {self._last_supervisor_reason}"
+        return None
+
+    def _stop_patrol(self, source: str) -> tuple[bool, str]:
+        if not self._active and self._goal_handle is None:
+            self._publish_state("idle", detail=f"stop requested by {source}; no active patrol")
+            return False, "no active patrol"
+        self._active = False
+        self._destroy_wait_timer()
+        if self._goal_handle is not None:
+            cancel_future = self._goal_handle.cancel_goal_async()
+            cancel_future.add_done_callback(lambda future: self._publish_state("cancel_requested", detail=str(future.result())))
+        self._publish_state("stopping", detail=source)
+        return True, "patrol stop requested"
+
+    def _send_current_goal(self) -> None:
+        if not self._active or self._route is None:
+            return
+        if self._waypoint_index >= len(self._route.waypoints):
+            if not self._route.loop:
+                self._active = False
+                self._goal_handle = None
+                self._publish_state("finished", loop_count=self._loop_count)
+                return
+            self._waypoint_index = 0
+            self._loop_count += 1
+        waypoint = self._route.waypoints[self._waypoint_index]
+        goal_msg = NavigateToPose.Goal()
+        goal_msg.pose = self._pose_stamped(waypoint)
+        if self.config.behavior_tree:
+            goal_msg.behavior_tree = self.config.behavior_tree
+        self._goal_started_s = monotonic()
+        self._publish_state("sending_goal", waypoint=asdict(waypoint))
+        future = self._client.send_goal_async(goal_msg, feedback_callback=self._on_feedback)
+        future.add_done_callback(self._on_goal_response)
+
+    def _pose_stamped(self, waypoint: PatrolWaypoint) -> PoseStamped:
+        msg = PoseStamped()
+        msg.header.frame_id = self._route.frame_id if self._route is not None else self.config.frame_id
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.position.x = waypoint.x_m
+        msg.pose.position.y = waypoint.y_m
+        qz, qw = yaw_to_quaternion_z_w(waypoint.yaw_rad)
+        msg.pose.orientation.z = qz
+        msg.pose.orientation.w = qw
+        return msg
+
+    def _on_goal_response(self, future) -> None:
+        if not self._active:
+            return
+        self._goal_handle = future.result()
+        if self._goal_handle is None or not self._goal_handle.accepted:
+            self._active = False
+            self._publish_state("rejected", detail="Nav2 rejected patrol goal")
+            return
+        self._publish_state("accepted", detail="Nav2 accepted patrol waypoint")
+        result_future = self._goal_handle.get_result_async()
+        result_future.add_done_callback(self._on_result)
+
+    def _on_feedback(self, feedback_msg) -> None:
+        if not self._active:
+            return
+        feedback = feedback_msg.feedback
+        self._publish_state(
+            "feedback",
+            distance_remaining=float(feedback.distance_remaining),
+            recoveries=int(feedback.number_of_recoveries),
+        )
+
+    def _on_result(self, future) -> None:
+        result = future.result()
+        self._goal_handle = None
+        self._goal_started_s = None
+        if not self._active:
+            self._publish_state("stopped", status=int(result.status))
+            return
+        if int(result.status) != 4:
+            self._active = False
+            self._publish_state("failed", status=int(result.status))
+            return
+        self._publish_state("waypoint_reached", status=int(result.status))
+        self._waypoint_index += 1
+        self._schedule_next_goal()
+
+    def _schedule_next_goal(self) -> None:
+        self._destroy_wait_timer()
+        if self.config.wait_at_waypoint_s <= 0.0:
+            self._send_current_goal()
+            return
+        self._wait_timer = self.create_timer(self.config.wait_at_waypoint_s, self._on_wait_complete)
+
+    def _on_wait_complete(self) -> None:
+        self._destroy_wait_timer()
+        self._send_current_goal()
+
+    def _destroy_wait_timer(self) -> None:
+        if self._wait_timer is not None:
+            self._wait_timer.cancel()
+            self.destroy_timer(self._wait_timer)
+            self._wait_timer = None
+
+    def _on_watchdog(self) -> None:
+        if not self._active or self._goal_handle is None or self.config.goal_timeout_s <= 0.0 or self._goal_started_s is None:
+            return
+        elapsed_s = monotonic() - self._goal_started_s
+        if elapsed_s <= self.config.goal_timeout_s:
+            return
+        self._active = False
+        cancel_future = self._goal_handle.cancel_goal_async()
+        cancel_future.add_done_callback(lambda future: self._publish_state("goal_timeout_cancel_requested", detail=str(future.result())))
+        self._publish_state("failed", detail=f"goal timed out after {elapsed_s:.1f}s")
+
+    def _publish_periodic_state(self) -> None:
+        if self._active:
+            self._publish_state("active")
+
+    def _route_payload(self) -> dict[str, object] | None:
+        if self._route is None:
+            return None
+        return {
+            "frame_id": self._route.frame_id,
+            "loop": self._route.loop,
+            "waypoints": [asdict(waypoint) for waypoint in self._route.waypoints],
+        }
+
+    def _publish_state(self, state: str, **fields: object) -> None:
+        waypoint = None
+        if self._route is not None and 0 <= self._waypoint_index < len(self._route.waypoints):
+            waypoint = asdict(self._route.waypoints[self._waypoint_index])
+        payload = {
+            "state": state,
+            "active": self._active,
+            "waypoint_index": self._waypoint_index,
+            "loop_count": self._loop_count,
+            "current_waypoint": waypoint,
+            "config": {
+                "enabled": self.config.enabled,
+                "points_path": self.config.points_path,
+                "frame_id": self.config.frame_id,
+                "action_server": self.config.action_server,
+                "behavior_tree": self.config.behavior_tree,
+                "loop": self.config.loop,
+            },
+            **fields,
+        }
+        self._state_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
+
+
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
+    node = PatrolMissionNode()
+    try:
+        rclpy.spin(node)
+    except (ExternalShutdownException, KeyboardInterrupt):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()

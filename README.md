@@ -7,6 +7,7 @@ The stack is being built as a vision-first autonomy system for restaurant and cl
 ## Current Contents
 
 - `docs/research/vision_navigation_stack.md`: research-backed architecture and deployment plan.
+- `docs/research/oak_native_mapping_2026-05-30.md`: OAK-native mapping workflow that replaces the temporary lidar map dependency.
 - `config/sn15_service_bot.yaml`: first robot, camera, mapping, navigation, and safety configuration.
 - `src/sn15_navigation`: hardware-independent navigation core.
 - `tests`: deterministic unit tests for mapping, planning, control, and safety primitives.
@@ -163,6 +164,43 @@ env -u PYTHONPATH .venv/bin/python -m sn15_diagnostics.system
 USB speed must be interpreted after DepthAI boots the device. `03e7:2485` at `480M` is the unbooted Movidius bootloader state. A successfully booted OAK on SuperSpeed re-enumerates as `03e7:f63b` / Luxonis Device at `5000M` and DepthAI should report `UsbSpeed.SUPER`. If diagnostics fail with `/dev/bus/usb` missing or "USB protocol not available", the process is sandboxed away from USB even if the host itself is healthy.
 
 GPU policy is strict for production perception: visual SLAM, neural inference, and dense mapping should use CUDA/TensorRT when the GPU is visible. CPU fallback is acceptable for tests and degraded diagnostics, not for production navigation performance.
+
+## OAK-Native Mapping
+
+The lidar-generated static map is a temporary background map only. For production OAK-only navigation, build the map with the OAK-D Pro so mapping and localization use the same sensor modality:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+SN15_REPO_ROOT=/home/sn15/code/chinna/sn15-chinna \
+ros2 launch sn15_bringup sn15_oak_mapping.launch.py use_rviz:=true
+```
+
+Save the mapping result:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+scripts/save_oak_vision_map maps/oak_vision_restaurant_v1
+```
+
+This uses Isaac VSLAM for `odom -> base_link`, OAK stereo depth projected to `/oak/rgbd/scan`, and `slam_toolbox` as the `map -> odom` authority while mapping.
+
+The VSLAM path keeps RGB and pointcloud disabled by default, enables DepthAI synced stereo pair output, and runs the mono converters plus Isaac VSLAM in one component container to avoid extra stereo image hops.
+
+For guarded autonomous map collection, use the OAK autonomous mapping launch. It uses a bounded coverage sweep and saves the map when the sweep exits:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+SN15_REPO_ROOT=/home/sn15/code/chinna/sn15-chinna \
+ros2 launch sn15_bringup sn15_oak_autonomous_mapping.launch.py \
+  coverage_sweep_confirm:=SN15_COVERAGE_SWEEP \
+  map_save_prefix:=maps/oak_vision_autonomous_v1 \
+  real_drive:=False
+```
+
+Set `real_drive:=True arm_token:=ARM_SN15_DRIVE drive_confirm:=ROAST_COMPATIBLE_MOTION` only with a clear test area and a human holding the physical e-stop.
 
 ## Direction
 

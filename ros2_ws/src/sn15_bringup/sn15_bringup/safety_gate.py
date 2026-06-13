@@ -50,6 +50,9 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("angular_deadband_radps", 0.06)
         self.declare_parameter("enforce_vslam_health", True)
         self.declare_parameter("vslam_health_timeout_s", 1.5)
+        self.declare_parameter("require_map_pose_alignment", True)
+        self.declare_parameter("map_pose_alignment_timeout_s", 1.5)
+        self.declare_parameter("reject_unconfirmed_current_pose_startup", True)
         self.declare_parameter("directional_depth_safety_enabled", True)
         self.declare_parameter("directional_depth_forward_stop_distance_m", 0.46)
         self.declare_parameter("directional_depth_forward_half_angle_rad", 0.42)
@@ -118,6 +121,11 @@ class SafetyCmdVelGate(Node):
         self._last_vslam_health_s: float | None = None
         self._vslam_ready = False
         self._vslam_reason = "VSLAM gate has not published health"
+        self._last_map_pose_alignment_s: float | None = None
+        self._map_pose_ready = False
+        self._map_pose_source_kind = ""
+        self._map_pose_has_explicit_alignment = False
+        self._map_pose_reason = "map pose alignment has not published"
         self._depth_state: DirectionalDepthSafetyState | None = None
         self._depth_latch = DirectionalDepthSafetyLatchState()
         self._ultrasonic_state: UltrasonicSafetyState | None = None
@@ -135,6 +143,13 @@ class SafetyCmdVelGate(Node):
         self._estop_sub = self.create_subscription(Bool, "~/estop_cmd", self._on_estop_cmd, 10)
         self._reset_sub = self.create_subscription(Bool, "~/reset_cmd", self._on_reset_cmd, 10)
         self._vslam_health_sub = self.create_subscription(String, "/sn15_vslam_gate/health", self._on_vslam_health, state_qos)
+        map_pose_qos = QoSProfile(depth=1)
+        self._map_pose_alignment_sub = self.create_subscription(
+            String,
+            "/sn15_map_odom_anchor/state",
+            self._on_map_pose_alignment,
+            map_pose_qos,
+        )
         self._estop_srv = self.create_service(Trigger, "~/estop", self._on_estop)
         self._reset_srv = self.create_service(Trigger, "~/reset", self._on_reset)
         self._timer = self.create_timer(self.config.zero_publish_period_s, self._on_timer)
@@ -318,6 +333,31 @@ class SafetyCmdVelGate(Node):
         self._vslam_reason = str(payload.get("reason", "VSLAM gate not ready"))
         self._last_vslam_health_s = monotonic()
 
+    def _on_map_pose_alignment(self, msg: String) -> None:
+        if not bool(self.get_parameter("require_map_pose_alignment").value):
+            return
+        try:
+            payload = json.loads(msg.data)
+        except json.JSONDecodeError:
+            self._map_pose_ready = False
+            self._map_pose_reason = "map pose alignment JSON invalid"
+            self._last_map_pose_alignment_s = monotonic()
+            return
+        self._map_pose_ready = bool(payload.get("ready", False))
+        self._map_pose_source_kind = str(payload.get("persisted_map_base_source_kind", ""))
+        self._map_pose_has_explicit_alignment = payload.get("last_initialpose_wall_time_s") is not None
+        if not self._map_pose_ready:
+            self._map_pose_reason = "map->odom anchor is not ready"
+        elif (
+            bool(self.get_parameter("reject_unconfirmed_current_pose_startup").value)
+            and self._map_pose_source_kind == "current_pose"
+            and not self._map_pose_has_explicit_alignment
+        ):
+            self._map_pose_reason = "map pose restored from last-known current_pose; use RViz 2D Pose Estimate or reset to saved home"
+        else:
+            self._map_pose_reason = "ready"
+        self._last_map_pose_alignment_s = monotonic()
+
     def _on_estop(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
         del request
         self._latch_estop("software estop service")
@@ -347,15 +387,35 @@ class SafetyCmdVelGate(Node):
 
     def _motion_readiness(self) -> tuple[bool, str]:
         if not bool(self.get_parameter("enforce_vslam_health").value):
+            vslam_ready = True
+            vslam_reason = "ready"
+        elif self._last_vslam_health_s is None:
+            vslam_ready = False
+            vslam_reason = "VSLAM gate has not published health"
+        else:
+            age_s = monotonic() - self._last_vslam_health_s
+            timeout_s = float(self.get_parameter("vslam_health_timeout_s").value)
+            if age_s > timeout_s:
+                vslam_ready = False
+                vslam_reason = f"VSLAM gate health is stale: {age_s:.3f}s"
+            elif not self._vslam_ready:
+                vslam_ready = False
+                vslam_reason = f"VSLAM gate not ready: {self._vslam_reason}"
+            else:
+                vslam_ready = True
+                vslam_reason = "ready"
+        if not vslam_ready:
+            return False, vslam_reason
+        if not bool(self.get_parameter("require_map_pose_alignment").value):
             return True, "ready"
-        if self._last_vslam_health_s is None:
-            return False, "VSLAM gate has not published health"
-        age_s = monotonic() - self._last_vslam_health_s
-        timeout_s = float(self.get_parameter("vslam_health_timeout_s").value)
+        if self._last_map_pose_alignment_s is None:
+            return False, "map pose alignment has not published"
+        age_s = monotonic() - self._last_map_pose_alignment_s
+        timeout_s = float(self.get_parameter("map_pose_alignment_timeout_s").value)
         if age_s > timeout_s:
-            return False, f"VSLAM gate health is stale: {age_s:.3f}s"
-        if not self._vslam_ready:
-            return False, f"VSLAM gate not ready: {self._vslam_reason}"
+            return False, f"map pose alignment is stale: {age_s:.3f}s"
+        if not self._map_pose_ready or self._map_pose_reason != "ready":
+            return False, self._map_pose_reason
         return True, "ready"
 
     def _publish_zero(self) -> None:

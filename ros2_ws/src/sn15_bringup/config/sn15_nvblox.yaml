@@ -4,6 +4,7 @@
     voxel_size: 0.05
     num_cameras: 1
     use_tf_transforms: true
+    global_frame: map
     mapping_type: static_tsdf
 
     tick_period_ms: 10
@@ -14,8 +15,10 @@
     update_esdf_rate_hz: 5.0
     publish_layer_rate_hz: 5.0
     publish_debug_vis_rate_hz: 1.0
-    decay_tsdf_rate_hz: 2.0
-    clear_map_outside_radius_rate_hz: 1.0
+    layer_visualization_exclusion_radius_m: 50.0
+    layer_visualization_exclusion_height_m: 2.0
+    decay_tsdf_rate_hz: 0.0
+    clear_map_outside_radius_rate_hz: 0.0
 
     esdf_mode: 2d
     publish_esdf_distance_slice: true
@@ -23,9 +26,13 @@
     use_color: false
     use_lidar: false
     input_qos: SENSOR_DATA
-    map_clearing_radius_m: 5.0
+    map_clearing_radius_m: 0.0
     map_clearing_frame_id: base_link
+    esdf_slice_bounds_visualization_attachment_frame_id: map
+    workspace_height_bounds_visualization_attachment_frame_id: map
     maximum_input_queue_length: 6
+    esdf_slice_bounds_visualization_side_length: 50.0
+    workspace_height_bounds_visualization_side_length: 50.0
 
     print_rates_to_console: false
     print_timings_to_console: false
@@ -48,6 +55,6 @@
       esdf_slice_height: 0.10
       esdf_slice_min_height: 0.02
       esdf_slice_max_height: 1.20
-      tsdf_decay_factor: 0.95
+      tsdf_decay_factor: 0.999
       tsdf_decayed_weight_threshold: 0.001
       exclude_last_view_from_decay: true

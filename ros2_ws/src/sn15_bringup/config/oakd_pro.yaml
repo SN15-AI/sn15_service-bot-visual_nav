@@ -19,7 +19,7 @@
       i_tf_imu_from_descr: "true"
     pipeline_gen:
       i_enable_imu: true
-      i_enable_sync: false
+      i_enable_sync: true
       i_enable_rgbd: false
       i_enable_diagnostics: false
       i_pipeline_type: depth

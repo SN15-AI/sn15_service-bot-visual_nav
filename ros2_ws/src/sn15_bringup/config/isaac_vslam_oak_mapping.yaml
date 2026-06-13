@@ -1,0 +1,32 @@
+visual_slam_node:
+  ros__parameters:
+    num_cameras: 2
+    min_num_images: 2
+    sync_matching_threshold_ms: 8.0
+    tracking_mode: 1
+    base_frame: base_link
+    imu_frame: oak_imu_frame
+    camera_optical_frames:
+      - oak_left_camera_optical_frame
+      - oak_right_camera_optical_frame
+    odom_frame: odom
+    map_frame: map
+    publish_odom_to_base_tf: true
+    publish_map_to_odom_tf: true
+    override_publishing_stamp: true
+    enable_slam_visualization: true
+    enable_landmarks_view: true
+    enable_observations_view: true
+    enable_ground_constraint_in_odometry: true
+    enable_ground_constraint_in_slam: true
+    enable_localization_n_mapping: true
+    enable_image_denoising: false
+    rectified_images: false
+    enable_debug_mode: false
+    gyro_noise_density: 0.000244
+    gyro_random_walk: 0.000019393
+    accel_noise_density: 0.001862
+    accel_random_walk: 0.003
+    calibration_frequency: 250.0
+    imu_jitter_threshold_ms: 10.0
+    image_jitter_threshold_ms: 75.0

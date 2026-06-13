@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+prefix="${1:-maps/oak_vision_map_$(date +%Y%m%d_%H%M%S)}"
+mkdir -p "$(dirname "$prefix")"
+
+ros2 service call /slam_toolbox/save_map slam_toolbox/srv/SaveMap "{name: {data: '${prefix}'}}"
+ros2 service call /slam_toolbox/serialize_map slam_toolbox/srv/SerializePoseGraph "{filename: '${prefix}'}"
+
+printf 'Saved OAK vision map files with prefix: %s\n' "$prefix"

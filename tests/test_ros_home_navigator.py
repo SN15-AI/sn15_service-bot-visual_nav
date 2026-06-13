@@ -6,6 +6,7 @@ from sn15_bringup.home_navigator import (
     local_pose_alignment_duration_budget_s,
     local_pose_alignment_command,
     normalize_angle,
+    select_path_staging_waypoint,
     should_use_local_pose_alignment,
     should_use_local_yaw_alignment,
     yaw_alignment_command,
@@ -219,6 +220,32 @@ class HomeNavigatorCoreTests(TestCase):
         self.assertGreater(budget_s, 35.0)
         self.assertLessEqual(budget_s, 90.0)
 
+    def test_path_staging_selects_short_waypoint_along_global_path(self) -> None:
+        waypoint = select_path_staging_waypoint(
+            [(5.8, 1.65), (5.0, 1.65), (4.0, 2.0), (1.63, 2.30)],
+            target_distance_m=0.70,
+            min_distance_m=0.35,
+            max_distance_m=1.00,
+            min_remaining_distance_m=0.60,
+        )
+        self.assertIsNotNone(waypoint)
+        assert waypoint is not None
+        x_m, y_m, yaw_rad, staged_distance_m = waypoint
+        self.assertAlmostEqual(x_m, 5.10)
+        self.assertAlmostEqual(y_m, 1.65)
+        self.assertAlmostEqual(yaw_rad, 3.141592653589793)
+        self.assertAlmostEqual(staged_distance_m, 0.70)
+
+    def test_path_staging_skips_short_paths(self) -> None:
+        waypoint = select_path_staging_waypoint(
+            [(0.0, 0.0), (0.30, 0.0), (0.50, 0.0)],
+            target_distance_m=0.70,
+            min_distance_m=0.35,
+            max_distance_m=1.00,
+            min_remaining_distance_m=0.60,
+        )
+        self.assertIsNone(waypoint)
+
 
 class HomeNavigatorNav2ConfigTests(TestCase):
     repo_root = Path(__file__).resolve().parents[1]
@@ -351,6 +378,15 @@ class HomeNavigatorNav2ConfigTests(TestCase):
         self.assertIn("_active_nav2_home_last_yaw_progress_s", source)
         self.assertIn("rotate-only without yaw progress", source)
         self.assertIn("_nav2_home_command_is_blocked", source)
+        self.assertIn("from nav2_msgs.action import ComputePathToPose, NavigateToPose", source)
+        self.assertIn("path_staging_enabled", source)
+        self.assertIn("select_path_staging_waypoint", source)
+        self.assertIn("_begin_path_staging", source)
+        self.assertIn("_on_path_stage_result", source)
+        self.assertIn("_dispatch_nav2_goal(stage_goal, phase=\"stage\", followup_goal=final_goal)", source)
+        self.assertIn('"path_staging_enabled": True', launch)
+        self.assertIn('"path_staging_target_distance_m": 0.70', launch)
+        self.assertIn('"path_staging_min_goal_distance_m": 1.20', launch)
 
     def test_save_home_is_a_safe_orchestrated_operation_from_rviz(self) -> None:
         source = (

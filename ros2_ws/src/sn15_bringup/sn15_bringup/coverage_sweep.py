@@ -20,6 +20,7 @@ from std_msgs.msg import String
 from sn15_bringup.coverage_sweep_core import (
     CoverageSweepConfig,
     CoverageSweepState,
+    SectorClearance,
     SweepPose,
     is_executable_motion,
     is_fail_closed_stop_scan,
@@ -74,6 +75,7 @@ class CoverageSweepNode(Node):
         self.declare_parameter("max_depth_health_age_s", 0.75, dynamic)
         self.declare_parameter("max_imu_age_s", 0.5, dynamic)
         self.declare_parameter("drive_ack_grace_s", 0.5, dynamic)
+        self.declare_parameter("require_drive_ack", True)
         self.declare_parameter("safety_filter_grace_s", 5.0, dynamic)
         self.declare_parameter("safety_startup_grace_s", 3.0, dynamic)
         self.declare_parameter("executable_linear_deadband_mps", 0.015, dynamic)
@@ -122,6 +124,7 @@ class CoverageSweepNode(Node):
         if not self.output_dir.is_absolute():
             self.output_dir = Path.cwd() / self.output_dir
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self._state_log = (self.output_dir / "coverage_state.jsonl").open("a", encoding="utf-8")
 
         self.state = CoverageSweepState()
         self._started_s = monotonic()
@@ -139,6 +142,7 @@ class CoverageSweepNode(Node):
         self._home_saved = False
         self._safety_ready = False
         self._safety_reason = "waiting for safety gate state"
+        self._last_safety_payload: dict[str, object] | None = None
         self._last_reset_request_s = 0.0
         self._fault_estop_sent = False
         self._terminal_shutdown_requested = False
@@ -199,7 +203,9 @@ class CoverageSweepNode(Node):
         except json.JSONDecodeError:
             self._safety_ready = False
             self._safety_reason = "invalid safety gate state JSON"
+            self._last_safety_payload = {"state": "invalid_json"}
             return
+        self._last_safety_payload = payload
         self._safety_ready = not bool(payload.get("estopped", True))
         self._safety_reason = str(payload.get("reason", ""))
 
@@ -297,6 +303,7 @@ class CoverageSweepNode(Node):
             range_max=float(scan.range_max),
             config=self.config,
         )
+        clearance = self._clearance_with_safety_gate_block(clearance)
         self.state, linear_mps, angular_radps, reason = update_coverage_sweep(
             self.state,
             pose=pose,
@@ -350,9 +357,50 @@ class CoverageSweepNode(Node):
                 return "safety filter did not pass nonzero motion command"
             return ""
         ack_grace_s = float(self.get_parameter("drive_ack_grace_s").value)
+        if not bool(self.get_parameter("require_drive_ack").value):
+            return ""
         if now_s - self._last_nonzero_safe_command_s > ack_grace_s and self._last_drive_ack_s < self._last_nonzero_safe_command_s:
             return "drive bridge did not acknowledge nonzero safe command"
         return ""
+
+    def _clearance_with_safety_gate_block(self, clearance: SectorClearance) -> SectorClearance:
+        safety = self._last_safety_payload
+        if not isinstance(safety, dict):
+            return clearance
+        safety_state = str(safety.get("state") or "")
+        latched_front_blocked = bool(safety.get("latched_front_depth_blocked", False))
+        raw_linear = float(safety.get("raw_linear_x") or 0.0)
+        filtered_linear = float(safety.get("linear_x") or 0.0)
+        forward_was_blocked = raw_linear > 0.0 and filtered_linear == 0.0
+        if safety_state != "directional_depth_blocked" and not (latched_front_blocked and forward_was_blocked):
+            return clearance
+
+        safety_ranges = [
+            safety.get("front_depth_min_m"),
+            safety.get("corridor_depth_min_m"),
+            clearance.front_m,
+            clearance.observed_min_m,
+        ]
+        finite_ranges = [
+            float(value)
+            for value in safety_ranges
+            if isinstance(value, (int, float)) and math.isfinite(float(value))
+        ]
+        blocked_range = min(finite_ranges) if finite_ranges else max(0.01, self.config.min_front_clearance_m - 0.01)
+        return SectorClearance(
+            front_m=blocked_range,
+            left_m=clearance.left_m,
+            right_m=clearance.right_m,
+            observed_min_m=min(clearance.observed_min_m, blocked_range)
+            if clearance.observed_min_m is not None
+            else blocked_range,
+            front_bin_count=max(clearance.front_bin_count, self.config.min_front_obstacle_bins),
+            left_bin_count=clearance.left_bin_count,
+            right_bin_count=clearance.right_bin_count,
+            observed_bin_count=max(clearance.observed_bin_count, self.config.min_front_obstacle_bins),
+            front_blocked_bin_count=max(clearance.front_blocked_bin_count, self.config.min_front_obstacle_bins),
+            turn_blocked_bin_count=clearance.turn_blocked_bin_count,
+        )
 
     def _is_executable_motion(self, linear_mps: float, angular_radps: float) -> bool:
         return is_executable_motion(
@@ -363,27 +411,31 @@ class CoverageSweepNode(Node):
         )
 
     def _publish_state(self, reason: str, linear_mps: float, angular_radps: float, clearance: object | None) -> None:
-        self.state_pub.publish(
-            String(
-                data=json.dumps(
-                    {
-                        "reason": reason,
-                        "linear_mps": linear_mps,
-                        "angular_radps": angular_radps,
-                        "state": asdict(self.state),
-                        "clearance": asdict(clearance) if clearance is not None else None,
-                        "depth_health": self._depth_health_payload,
-                        "drive_ack": {
-                            "last_nonzero_command_s": self._last_nonzero_command_s,
-                            "last_nonzero_safe_command_s": self._last_nonzero_safe_command_s,
-                            "last_drive_ack_s": self._last_drive_ack_s,
-                            "last_drive_ack": self._last_drive_ack_payload,
-                        },
-                    },
-                    sort_keys=True,
-                )
-            )
-        )
+        payload = {
+            "reason": reason,
+            "linear_mps": linear_mps,
+            "angular_radps": angular_radps,
+            "state": asdict(self.state),
+            "clearance": asdict(clearance) if clearance is not None else None,
+            "depth_health": self._depth_health_payload,
+            "drive_ack": {
+                "last_nonzero_command_s": self._last_nonzero_command_s,
+                "last_nonzero_safe_command_s": self._last_nonzero_safe_command_s,
+                "last_drive_ack_s": self._last_drive_ack_s,
+                "last_drive_ack": self._last_drive_ack_payload,
+            },
+            "safety_gate": self._last_safety_payload,
+        }
+        data = json.dumps(payload, sort_keys=True)
+        self.state_pub.publish(String(data=data))
+        self._state_log.write(data + "\n")
+        self._state_log.flush()
+
+    def destroy_node(self) -> bool:
+        try:
+            self._state_log.close()
+        finally:
+            return super().destroy_node()
 
 
 def _pose_from_odom(msg: Odometry) -> SweepPose:

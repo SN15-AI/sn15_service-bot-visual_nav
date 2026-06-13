@@ -20,12 +20,14 @@ class ManualTeleopRelay(Node):
         self.declare_parameter("linear_speed_mps", 0.05)
         self.declare_parameter("angular_speed_radps", 0.10)
         self.declare_parameter("command_timeout_s", 0.35)
+        self.declare_parameter("latch_commands", False)
         self.declare_parameter("publish_period_s", 0.05)
         self.state = ManualTeleopState(
             ManualTeleopConfig(
                 linear_speed_mps=float(self.get_parameter("linear_speed_mps").value),
                 angular_speed_radps=float(self.get_parameter("angular_speed_radps").value),
                 command_timeout_s=float(self.get_parameter("command_timeout_s").value),
+                latch_commands=bool(self.get_parameter("latch_commands").value),
             )
         )
         self._last_published = TeleopCommand(0.0, 0.0, False, "stopped")
@@ -37,7 +39,7 @@ class ManualTeleopRelay(Node):
         for label in ("forward", "back", "left", "right", "stop"):
             self._services.append(self.create_service(Trigger, f"~/{label}", self._handler(label)))
         self.create_timer(float(self.get_parameter("publish_period_s").value), self._publish)
-        self.get_logger().info("SN15 RViz manual teleop relay ready")
+        self.get_logger().info(f"SN15 RViz manual teleop relay ready; latch_commands={self.state.config.latch_commands}")
 
     def _handler(self, label: str):
         def handle(request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
@@ -49,7 +51,9 @@ class ManualTeleopRelay(Node):
                     self._active_until_s = 0.0
                     self._active_command = TeleopCommand(0.0, 0.0, False, "stopped")
                 else:
-                    self._active_until_s = now_s + self.state.config.command_timeout_s
+                    self._active_until_s = (
+                        float("inf") if self.state.config.latch_commands else now_s + self.state.config.command_timeout_s
+                    )
                     self._active_command = command
                 self._publish_command(command)
                 self._publish_state(command, force=True)

@@ -9,6 +9,7 @@ class ManualTeleopConfig:
     linear_speed_mps: float = 0.05
     angular_speed_radps: float = 0.10
     command_timeout_s: float = 0.35
+    latch_commands: bool = False
 
     def validate(self) -> None:
         if not 0.0 < self.linear_speed_mps <= 0.20:
@@ -61,7 +62,9 @@ class ManualTeleopState:
 
     def current(self, now_s: float | None = None) -> TeleopCommand:
         now_s = monotonic() if now_s is None else now_s
-        active = self._label != "stop" and (now_s - self._last_command_s) <= self.config.command_timeout_s
+        active = self._label != "stop" and (
+            self.config.latch_commands or (now_s - self._last_command_s) <= self.config.command_timeout_s
+        )
         if not active:
             return TeleopCommand(0.0, 0.0, False, "stopped")
         return TeleopCommand(self._linear_x_mps, self._angular_z_radps, True, self._label)

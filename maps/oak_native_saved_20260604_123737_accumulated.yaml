@@ -1,0 +1,7 @@
+image: oak_native_saved_20260604_123737_accumulated.pgm
+mode: trinary
+resolution: 0.050
+origin: [-8.800, -9.200, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

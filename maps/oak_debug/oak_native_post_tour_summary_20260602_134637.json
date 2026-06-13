@@ -1,0 +1,29 @@
+{
+  "image": {
+    "encoding": "bgr8",
+    "height": 400,
+    "path": "/home/sn15/code/chinna/sn15-chinna/maps/oak_debug/oak_native_post_tour_left_20260602_134637.png",
+    "width": 640
+  },
+  "map": {
+    "frame_id": "map",
+    "free_cells": 5809,
+    "height_cells": 192,
+    "height_m": 9.600000143051147,
+    "known_cells": 6663,
+    "known_percent": 36.149088541666664,
+    "occupied_cells": 854,
+    "origin": {
+      "x": 0.0,
+      "y": -4.400000095367432
+    },
+    "path": "/home/sn15/code/chinna/sn15-chinna/maps/oak_debug/oak_native_post_tour_occupancy_20260602_134637.png",
+    "resolution_m": 0.05000000074505806,
+    "width_cells": 96,
+    "width_m": 4.800000071525574
+  },
+  "path": {
+    "frame_id": "map",
+    "poses": 1
+  }
+}

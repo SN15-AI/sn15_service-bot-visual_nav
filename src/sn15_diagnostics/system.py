@@ -50,7 +50,7 @@ def check_depthai_devices() -> DiagnosticResult:
     )
 
 
-def check_depthai_booted_usb_speed(expected_speed: str = "HIGH") -> DiagnosticResult:
+def check_depthai_booted_usb_speed(expected_speed: str = "SUPER") -> DiagnosticResult:
     try:
         import depthai as dai
     except ImportError as exc:
@@ -108,7 +108,7 @@ def check_cuda_python() -> DiagnosticResult:
     return DiagnosticResult(True, "cuda_python", f"CUDA device: {torch.cuda.get_device_name(0)}")
 
 
-def run_diagnostics(expected_depthai_usb_speed: str = "HIGH") -> list[DiagnosticResult]:
+def run_diagnostics(expected_depthai_usb_speed: str = "SUPER") -> list[DiagnosticResult]:
     return [
         check_usb_bus(),
         check_depthai_devices(),
@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check SN15 robot runtime hardware visibility.")
     parser.add_argument(
         "--expected-depthai-usb-speed",
-        default=os.environ.get("SN15_EXPECTED_DEPTHAI_USB_SPEED", "HIGH"),
+        default=os.environ.get("SN15_EXPECTED_DEPTHAI_USB_SPEED", "SUPER"),
         choices=("LOW", "FULL", "HIGH", "SUPER", "SUPER_PLUS"),
     )
     args = parser.parse_args(argv)

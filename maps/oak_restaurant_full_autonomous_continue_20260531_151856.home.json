@@ -1,0 +1,14 @@
+{
+  "format": "sn15_static_map_home_pose_v1",
+  "frame_id": "map",
+  "label": "home",
+  "map_yaml": "oak_restaurant_full_autonomous_continue_20260531_151856.yaml",
+  "pose": {
+    "x_m": 0.0378,
+    "y_m": 0.259,
+    "yaw_deg": -6.87,
+    "yaw_rad": -0.1199
+  },
+  "source": "physical_home_confirmed_and_posegraph_localized",
+  "updated_at": "2026-05-31T15:59:42+05:30"
+}

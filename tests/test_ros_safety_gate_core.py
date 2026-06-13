@@ -285,7 +285,19 @@ class SafetyGateCoreTests(TestCase):
 
             self.assertNotIn("Spin", tags)
 
-    def test_nav2_params_load_bounded_reverse_but_not_spin_recovery(self) -> None:
+    def test_validation_behavior_trees_select_goal_checker_before_follow_path(self) -> None:
+        tree_dir = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "behavior_trees"
+        for tree_name in ("sn15_abort_on_stuck.xml", "sn15_through_poses_abort_on_stuck.xml"):
+            root = ET.parse(tree_dir / tree_name).getroot()
+            tags = {element.tag for element in root.iter()}
+            follow_path_nodes = list(root.iter("FollowPath"))
+
+            self.assertIn("GoalCheckerSelector", tags)
+            self.assertTrue(follow_path_nodes)
+            for node in follow_path_nodes:
+                self.assertEqual(node.attrib.get("goal_checker_id"), "{selected_goal_checker}")
+
+    def test_nav2_params_load_no_automatic_motion_recovery_for_validation(self) -> None:
         params_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "nav2_params.yaml"
         params = yaml.safe_load(params_path.read_text())
         bt_nav_params = params["bt_navigator"]["ros__parameters"]
@@ -293,8 +305,8 @@ class SafetyGateCoreTests(TestCase):
 
         self.assertNotIn("plugin_lib_names", bt_nav_params)
         self.assertNotIn("spin", behavior_plugins)
-        self.assertIn("backup", behavior_plugins)
-        self.assertEqual(behavior_plugins, ["backup", "wait"])
+        self.assertNotIn("backup", behavior_plugins)
+        self.assertEqual(behavior_plugins, ["wait"])
 
     def test_fastdds_profile_disables_builtin_shm_transport(self) -> None:
         profile_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "fastdds_no_shm.xml"

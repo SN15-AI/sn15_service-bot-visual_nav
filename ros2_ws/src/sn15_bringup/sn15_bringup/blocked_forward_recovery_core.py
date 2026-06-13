@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class BlockedForwardRecoveryConfig:
+    forward_trigger_mps: float = 0.015
+    angular_speed_radps: float = 0.18
+    command_duration_s: float = 0.8
+    cooldown_s: float = 0.2
+    source_timeout_s: float = 0.6
+    left_sector_min_rad: float = 0.20
+    left_sector_max_rad: float = 0.95
+    right_sector_min_rad: float = -0.95
+    right_sector_max_rad: float = -0.20
+
+    def validate(self) -> None:
+        if self.forward_trigger_mps <= 0.0:
+            raise ValueError("forward_trigger_mps must be positive")
+        if self.angular_speed_radps <= 0.0:
+            raise ValueError("angular_speed_radps must be positive")
+        if self.command_duration_s <= 0.0:
+            raise ValueError("command_duration_s must be positive")
+        if self.cooldown_s < 0.0:
+            raise ValueError("cooldown_s must be non-negative")
+        if self.source_timeout_s <= 0.0:
+            raise ValueError("source_timeout_s must be positive")
+        if self.left_sector_max_rad <= self.left_sector_min_rad:
+            raise ValueError("left sector bounds must be increasing")
+        if self.right_sector_max_rad <= self.right_sector_min_rad:
+            raise ValueError("right sector bounds must be increasing")
+
+
+@dataclass(frozen=True)
+class RecoveryDecision:
+    active: bool
+    angular_z_radps: float
+    reason: str
+
+
+def safety_state_blocks_forward(payload: dict[str, object]) -> bool:
+    state = str(payload.get("state", ""))
+    raw_linear = float(payload.get("raw_linear_x", 0.0) or 0.0)
+    return raw_linear > 0.0 and state in {"directional_depth_blocked", "ultrasonic_blocked"}
+
+
+def sector_min_range(
+    ranges: tuple[float, ...],
+    *,
+    angle_min: float,
+    angle_increment: float,
+    range_min: float,
+    range_max: float,
+    sector_min: float,
+    sector_max: float,
+) -> float | None:
+    values: list[float] = []
+    for index, raw in enumerate(ranges):
+        if not math.isfinite(raw):
+            continue
+        value = float(raw)
+        if value < range_min or value > range_max:
+            continue
+        angle = angle_min + index * angle_increment
+        if sector_min <= angle <= sector_max:
+            values.append(value)
+    return min(values) if values else None
+
+
+def choose_turn_direction(
+    ranges: tuple[float, ...] | None,
+    *,
+    angle_min: float,
+    angle_increment: float,
+    range_min: float,
+    range_max: float,
+    config: BlockedForwardRecoveryConfig,
+) -> int:
+    config.validate()
+    if ranges is None:
+        return 1
+    left = sector_min_range(
+        ranges,
+        angle_min=angle_min,
+        angle_increment=angle_increment,
+        range_min=range_min,
+        range_max=range_max,
+        sector_min=config.left_sector_min_rad,
+        sector_max=config.left_sector_max_rad,
+    )
+    right = sector_min_range(
+        ranges,
+        angle_min=angle_min,
+        angle_increment=angle_increment,
+        range_min=range_min,
+        range_max=range_max,
+        sector_min=config.right_sector_min_rad,
+        sector_max=config.right_sector_max_rad,
+    )
+    if left is None and right is None:
+        return 1
+    if left is None:
+        return 1
+    if right is None:
+        return -1
+    return 1 if left >= right else -1
+
+
+def recovery_decision(
+    *,
+    nav_linear_x_mps: float,
+    nav_age_s: float,
+    safety_blocked: bool,
+    recovery_active_until_s: float,
+    last_recovery_end_s: float,
+    now_s: float,
+    turn_direction: int,
+    config: BlockedForwardRecoveryConfig,
+) -> RecoveryDecision:
+    config.validate()
+    if now_s <= recovery_active_until_s:
+        direction = 1 if turn_direction >= 0 else -1
+        return RecoveryDecision(True, direction * config.angular_speed_radps, "active_recovery")
+    if now_s - last_recovery_end_s < config.cooldown_s:
+        return RecoveryDecision(False, 0.0, "cooldown")
+    if nav_age_s > config.source_timeout_s:
+        return RecoveryDecision(False, 0.0, "nav_stale")
+    if nav_linear_x_mps < config.forward_trigger_mps:
+        return RecoveryDecision(False, 0.0, "nav_not_forward")
+    if not safety_blocked:
+        return RecoveryDecision(False, 0.0, "not_blocked")
+    direction = 1 if turn_direction >= 0 else -1
+    return RecoveryDecision(True, direction * config.angular_speed_radps, "triggered")

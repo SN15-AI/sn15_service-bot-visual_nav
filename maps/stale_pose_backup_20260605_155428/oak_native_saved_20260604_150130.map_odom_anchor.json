@@ -1,0 +1,22 @@
+{
+  "base_frame": "base_link",
+  "format": "sn15_map_odom_anchor_v1",
+  "map_base": {
+    "x_m": 0.5178247328302803,
+    "y_m": -1.2786106219690636,
+    "yaw_rad": -0.8655640957742892
+  },
+  "map_frame": "map",
+  "map_to_odom": {
+    "x_m": 4.100599880217885,
+    "y_m": -3.4840403839045373,
+    "yaw_rad": 2.4337353594085447
+  },
+  "odom_base_at_update": {
+    "x_m": 4.15602445602417,
+    "y_m": 0.6539563536643982,
+    "yaw_rad": 2.983885851996753
+  },
+  "odom_frame": "odom",
+  "updated_wall_time_s": 1780658741.5900774
+}

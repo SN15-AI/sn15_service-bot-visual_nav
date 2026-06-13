@@ -1,0 +1,7 @@
+image: oak_restaurant_home_map_extended_3.pgm
+mode: trinary
+resolution: 0.050
+origin: [0.002, -3.957, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

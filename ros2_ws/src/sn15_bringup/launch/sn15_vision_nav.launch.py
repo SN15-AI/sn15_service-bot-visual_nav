@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -16,11 +19,22 @@ from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution, PythonExpression
-from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.actions import ComposableNodeContainer, LoadComposableNodes, Node
 from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
 
 from sn15_bringup.gpu_preflight_core import validate_cuda_preflight
+
+
+def _default_repo_root() -> str:
+    configured = os.environ.get("SN15_REPO_ROOT")
+    if configured:
+        return configured
+    launch_path = Path(__file__).resolve()
+    for parent in launch_path.parents:
+        if (parent / "maps" / "vijayawada_office_keepout_mask.yaml").is_file():
+            return str(parent)
+    return "/home/sn15/code/chinna/sn15-chinna"
 
 
 def _cuda_preflight(context, *args, **kwargs):
@@ -44,6 +58,7 @@ def _shutdown_once_factory():
 
 def generate_launch_description() -> LaunchDescription:
     shutdown_once = _shutdown_once_factory()
+    repo_root = _default_repo_root()
     fastdds_no_shm_profile = PathJoinSubstitution([FindPackageShare("sn15_bringup"), "config", "fastdds_no_shm.xml"])
     oakd_params = LaunchConfiguration("oakd_params")
     isaac_vslam_params = LaunchConfiguration("isaac_vslam_params")
@@ -57,7 +72,17 @@ def generate_launch_description() -> LaunchDescription:
     mission_confirm = LaunchConfiguration("mission_confirm")
     enable_exploration_mission = LaunchConfiguration("enable_exploration_mission")
     exploration_confirm = LaunchConfiguration("exploration_confirm")
+    enable_patrol_mission = LaunchConfiguration("enable_patrol_mission")
+    patrol_confirm = LaunchConfiguration("patrol_confirm")
+    patrol_points_path = LaunchConfiguration("patrol_points_path")
+    patrol_auto_start = LaunchConfiguration("patrol_auto_start")
+    patrol_startup_delay_s = LaunchConfiguration("patrol_startup_delay_s")
+    patrol_wait_at_waypoint_s = LaunchConfiguration("patrol_wait_at_waypoint_s")
+    patrol_goal_timeout_s = LaunchConfiguration("patrol_goal_timeout_s")
+    patrol_loop = LaunchConfiguration("patrol_loop")
+    patrol_behavior_tree = LaunchConfiguration("patrol_behavior_tree")
     use_rviz = LaunchConfiguration("use_rviz")
+    rviz_config = LaunchConfiguration("rviz_config")
     enable_run_recorder = LaunchConfiguration("enable_run_recorder")
     recorder_output_dir = LaunchConfiguration("recorder_output_dir")
     oak_enable_color = LaunchConfiguration("oak_enable_color")
@@ -98,8 +123,12 @@ def generate_launch_description() -> LaunchDescription:
     manual_teleop_linear_speed_mps = LaunchConfiguration("manual_teleop_linear_speed_mps")
     manual_teleop_angular_speed_radps = LaunchConfiguration("manual_teleop_angular_speed_radps")
     manual_teleop_command_timeout_s = LaunchConfiguration("manual_teleop_command_timeout_s")
+    manual_teleop_latch_commands = LaunchConfiguration("manual_teleop_latch_commands")
+    recovery_cmd_vel_topic = LaunchConfiguration("recovery_cmd_vel_topic")
+    selected_cmd_vel_topic = LaunchConfiguration("selected_cmd_vel_topic")
     safety_gate_cmd_vel_in_topic = LaunchConfiguration("safety_gate_cmd_vel_in_topic")
     safety_enforce_vslam_health = LaunchConfiguration("safety_enforce_vslam_health")
+    enable_ultrasonic_safety = LaunchConfiguration("enable_ultrasonic_safety")
     enable_ultrasonic_serial_bridge = LaunchConfiguration("enable_ultrasonic_serial_bridge")
     ultrasonic_serial_port = LaunchConfiguration("ultrasonic_serial_port")
     enable_nvblox_perception = LaunchConfiguration("enable_nvblox_perception")
@@ -144,12 +173,17 @@ def generate_launch_description() -> LaunchDescription:
         }.items(),
     )
 
-    visual_slam_left_converter = ComposableNodeContainer(
-        name="visual_slam_left_converter_container",
+    visual_slam = ComposableNodeContainer(
+        name="visual_slam_launch_container",
         namespace="",
         package="rclcpp_components",
         executable="component_container_mt",
         output="screen",
+        composable_node_descriptions=[],
+    )
+
+    vslam_left_converter = LoadComposableNodes(
+        target_container=visual_slam,
         composable_node_descriptions=[
             ComposableNode(
                 package="isaac_ros_image_proc",
@@ -164,12 +198,8 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
-    visual_slam_right_converter = ComposableNodeContainer(
-        name="visual_slam_right_converter_container",
-        namespace="",
-        package="rclcpp_components",
-        executable="component_container_mt",
-        output="screen",
+    vslam_right_converter = LoadComposableNodes(
+        target_container=visual_slam,
         composable_node_descriptions=[
             ComposableNode(
                 package="isaac_ros_image_proc",
@@ -184,12 +214,8 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
-    visual_slam = ComposableNodeContainer(
-        name="visual_slam_launch_container",
-        namespace="",
-        package="rclcpp_components",
-        executable="component_container_mt",
-        output="screen",
+    vslam_node = LoadComposableNodes(
+        target_container=visual_slam,
         composable_node_descriptions=[
             ComposableNode(
                 name="visual_slam_node",
@@ -228,6 +254,7 @@ def generate_launch_description() -> LaunchDescription:
                 "max_valid_linear_speed_mps": 0.75,
                 "max_valid_angular_speed_radps": 1.5,
                 "max_valid_position_jump_m": 0.35,
+                "allow_automatic_reseed": True,
                 "health_period_s": 0.1,
                 "tf_republish_period_s": 0.05,
                 "max_tf_republish_age_s": 0.75,
@@ -426,7 +453,7 @@ def generate_launch_description() -> LaunchDescription:
                 "frame_id": "map",
             }
         ],
-        remappings=[("map", "/sn15/static_map")],
+        remappings=[("map", "/map")],
     )
 
     static_map_lifecycle = Node(
@@ -493,7 +520,7 @@ def generate_launch_description() -> LaunchDescription:
                 "initialpose_topic": "/initialpose",
                 "odometry_topic": "/sn15_vslam_gate/odometry",
                 "vslam_health_topic": "/sn15_vslam_gate/health",
-                "static_map_topic": "/sn15/static_map",
+                "static_map_topic": "/map",
                 "traversed_path_topic": "/sn15/traversed_path",
                 "persist_path": map_odom_anchor_path,
                 "home_pose_path": saved_home_path,
@@ -546,8 +573,53 @@ def generate_launch_description() -> LaunchDescription:
                 "linear_speed_mps": manual_teleop_linear_speed_mps,
                 "angular_speed_radps": manual_teleop_angular_speed_radps,
                 "command_timeout_s": manual_teleop_command_timeout_s,
+                "latch_commands": manual_teleop_latch_commands,
                 "publish_period_s": 0.05,
             }
+        ],
+    )
+
+    cmd_vel_mux = Node(
+        package="sn15_bringup",
+        executable="sn15_cmd_vel_mux",
+        name="sn15_cmd_vel_mux",
+        output="screen",
+        parameters=[
+            {
+                "source_timeout_s": 0.70,
+                "publish_period_s": 0.05,
+                "min_active_linear_mps": 0.005,
+                "min_active_angular_radps": 0.01,
+            }
+        ],
+        remappings=[
+            ("nav_cmd_vel", "/sn15/collision_cmd_vel"),
+            ("manual_cmd_vel", manual_teleop_cmd_vel_topic),
+            ("recovery_cmd_vel", recovery_cmd_vel_topic),
+            ("cmd_vel_out", selected_cmd_vel_topic),
+        ],
+    )
+
+    blocked_forward_recovery = Node(
+        package="sn15_bringup",
+        executable="sn15_blocked_forward_recovery",
+        name="sn15_blocked_forward_recovery",
+        output="screen",
+        parameters=[
+            {
+                "forward_trigger_mps": 0.015,
+                "angular_speed_radps": 0.18,
+                "command_duration_s": 0.8,
+                "cooldown_s": 0.2,
+                "source_timeout_s": 0.70,
+                "publish_period_s": 0.05,
+            }
+        ],
+        remappings=[
+            ("nav_cmd_vel", "/sn15/collision_cmd_vel"),
+            ("safety_state", "/sn15_safety_gate/state"),
+            ("obstacle_scan", "/oak/rgbd/scan"),
+            ("cmd_vel_out", recovery_cmd_vel_topic),
         ],
     )
 
@@ -571,6 +643,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "home_path": saved_home_path,
                 "action_server": "navigate_to_pose",
+                "compute_path_action_server": "compute_path_to_pose",
                 "cancel_service": "/navigate_to_pose/_action/cancel_goal",
                 "current_pose_topic": "/sn15_map_odom_anchor/state",
                 "cmd_vel_topic": "/cmd_vel_nav",
@@ -586,12 +659,20 @@ def generate_launch_description() -> LaunchDescription:
                 "nav2_home_max_distance_growth_m": 1.25,
                 "nav2_home_distance_growth_timeout_s": 10.0,
                 "nav2_home_rotate_only_timeout_s": 24.0,
-                "nav2_home_cmd_passthrough_timeout_s": 2.0,
+                "nav2_home_cmd_passthrough_timeout_s": 8.0,
+                "path_staging_enabled": True,
+                "path_staging_min_goal_distance_m": 1.20,
+                "path_staging_target_distance_m": 0.70,
+                "path_staging_min_distance_m": 0.35,
+                "path_staging_max_distance_m": 1.00,
+                "path_staging_min_remaining_distance_m": 0.60,
+                "path_staging_planner_id": "GridBased",
+                "path_staging_timeout_s": 3.0,
                 "local_yaw_align_enabled": True,
                 "local_yaw_align_xy_tolerance_m": 0.08,
                 "local_yaw_align_yaw_tolerance_rad": 0.04,
                 "local_yaw_align_max_duration_s": 12.0,
-                "local_yaw_align_max_angular_radps": 0.12,
+                "local_yaw_align_max_angular_radps": 0.25,
                 "local_yaw_align_min_angular_radps": 0.04,
                 "local_yaw_align_no_progress_timeout_s": 3.0,
                 "local_yaw_align_min_progress_rad": 0.03,
@@ -609,6 +690,7 @@ def generate_launch_description() -> LaunchDescription:
                     "/sn15_manual_teleop/stop",
                     "/sn15_exploration_mission/stop",
                     "/sn15_round_trip_mission/cancel",
+                    "/sn15_patrol_mission/stop",
                 ],
                 "pre_navigation_services": [
                     "/sn15_drive_bridge/lock_wheels",
@@ -692,9 +774,10 @@ def generate_launch_description() -> LaunchDescription:
                 "angle_increment_rad": 0.01,
                 "row_stride": 3,
                 "col_stride": 2,
-                "self_mask_front_m": 0.70,
+                "min_points_per_bin": 2,
+                "self_mask_front_m": 0.36,
                 "self_mask_rear_m": 0.34,
-                "self_mask_half_width_m": 0.34,
+                "self_mask_half_width_m": 0.24,
                 "stamp_scans_with_current_time": True,
                 "stale_depth_stop_timeout_s": 0.75,
                 "watchdog_publish_period_s": 0.10,
@@ -803,18 +886,21 @@ def generate_launch_description() -> LaunchDescription:
                 "watchdog_timeout_s": 0.70,
                 "enforce_vslam_health": safety_enforce_vslam_health,
                 "vslam_health_timeout_s": 1.5,
+                "require_map_pose_alignment": True,
+                "map_pose_alignment_timeout_s": 1.5,
+                "reject_unconfirmed_current_pose_startup": True,
                 "directional_depth_safety_enabled": True,
-                "directional_depth_forward_stop_distance_m": 0.46,
+                "directional_depth_forward_stop_distance_m": 0.65,
                 "directional_depth_forward_half_angle_rad": 0.42,
                 "directional_depth_forward_corridor_start_m": -0.05,
                 "directional_depth_forward_corridor_stop_m": 0.65,
-                "directional_depth_forward_corridor_half_width_m": 0.48,
-                "directional_depth_rotation_swept_radius_m": 0.50,
-                "directional_depth_min_blocked_points": 2,
+                "directional_depth_forward_corridor_half_width_m": 0.45,
+                "directional_depth_rotation_swept_radius_m": 0.45,
+                "directional_depth_min_blocked_points": 3,
                 "directional_depth_block_turning_when_front_blocked": True,
                 "directional_depth_trigger_consecutive_scans": 3,
                 "directional_depth_release_consecutive_scans": 6,
-                "ultrasonic_safety_enabled": True,
+                "ultrasonic_safety_enabled": enable_ultrasonic_safety,
                 "ultrasonic_stop_distance_m": 0.45,
                 "ultrasonic_default_min_range_m": 0.03,
                 "ultrasonic_default_max_range_m": 4.0,
@@ -906,6 +992,46 @@ def generate_launch_description() -> LaunchDescription:
                 "require_local_costmap_goal_clear": True,
                 "require_navigation_supervisor_ready": True,
                 "navigation_supervisor_timeout_s": 1.0,
+            }
+        ],
+    )
+
+    patrol_mission = Node(
+        package="sn15_patrol",
+        executable="sn15_patrol_mission",
+        name="sn15_patrol_mission",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "('",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes']) and ('",
+                    enable_patrol_mission,
+                    "'.lower() in ['true', '1', 'yes'])",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "enabled": enable_patrol_mission,
+                "patrol_confirm": patrol_confirm,
+                "points_path": patrol_points_path,
+                "frame_id": "map",
+                "action_server": "navigate_to_pose",
+                "behavior_tree": patrol_behavior_tree,
+                "server_timeout_s": 10.0,
+                "auto_start": patrol_auto_start,
+                "auto_start_delay_s": patrol_startup_delay_s,
+                "wait_at_waypoint_s": patrol_wait_at_waypoint_s,
+                "goal_timeout_s": patrol_goal_timeout_s,
+                "loop": patrol_loop,
+                "require_vslam_ready": True,
+                "vslam_health_topic": "/sn15_vslam_gate/health",
+                "vslam_health_timeout_s": 2.0,
+                "require_navigation_supervisor_ready": True,
+                "navigation_supervisor_topic": "/sn15_navigation_supervisor/state",
+                "navigation_supervisor_timeout_s": 2.0,
             }
         ],
     )
@@ -1033,7 +1159,7 @@ def generate_launch_description() -> LaunchDescription:
         name="rviz2",
         output="screen",
         condition=IfCondition(PythonExpression(["'", use_rviz, "'.lower() in ['true', '1', 'yes']"])),
-        arguments=["-d", PathJoinSubstitution([FindPackageShare("sn15_bringup"), "rviz", "sn15_live.rviz"])],
+        arguments=["-d", rviz_config],
     )
 
     run_recorder = Node(
@@ -1165,7 +1291,28 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("mission_confirm", default_value=""),
             DeclareLaunchArgument("enable_exploration_mission", default_value="False"),
             DeclareLaunchArgument("exploration_confirm", default_value=""),
+            DeclareLaunchArgument("enable_patrol_mission", default_value="False"),
+            DeclareLaunchArgument("patrol_confirm", default_value=""),
+            DeclareLaunchArgument(
+                "patrol_points_path",
+                default_value=PathJoinSubstitution(
+                    [repo_root, "ros2_ws", "src", "sn15_patrol", "patrol_points", "default_patrol.txt"]
+                ),
+            ),
+            DeclareLaunchArgument("patrol_auto_start", default_value="False"),
+            DeclareLaunchArgument("patrol_startup_delay_s", default_value="3.0"),
+            DeclareLaunchArgument("patrol_wait_at_waypoint_s", default_value="1.0"),
+            DeclareLaunchArgument("patrol_goal_timeout_s", default_value="0.0"),
+            DeclareLaunchArgument("patrol_loop", default_value="True"),
+            DeclareLaunchArgument(
+                "patrol_behavior_tree",
+                default_value=PathJoinSubstitution([FindPackageShare("sn15_patrol"), "behavior_trees", "sn15_patrol_replanning.xml"]),
+            ),
             DeclareLaunchArgument("use_rviz", default_value="False"),
+            DeclareLaunchArgument(
+                "rviz_config",
+                default_value=PathJoinSubstitution([FindPackageShare("sn15_bringup"), "rviz", "sn15_map_goal.rviz"]),
+            ),
             DeclareLaunchArgument("enable_run_recorder", default_value="False"),
             DeclareLaunchArgument("recorder_output_dir", default_value="data/runs/ros_blackbox"),
             DeclareLaunchArgument("oak_enable_color", default_value="False"),
@@ -1173,7 +1320,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("recorder_record_images", default_value="False"),
             DeclareLaunchArgument("drive_startup_delay_s", default_value="6.0"),
             DeclareLaunchArgument("oak_startup_delay_s", default_value="8.0"),
-            DeclareLaunchArgument("vslam_startup_delay_s", default_value="6.0"),
+            DeclareLaunchArgument("vslam_startup_delay_s", default_value="24.0"),
             DeclareLaunchArgument("vslam_tracking_mode", default_value="1"),
             DeclareLaunchArgument("vslam_enable_image_denoising", default_value="False"),
             DeclareLaunchArgument("enable_mapping_sweep", default_value="False"),
@@ -1221,7 +1368,7 @@ def generate_launch_description() -> LaunchDescription:
                 "map_odom_anchor_path",
                 default_value=PathJoinSubstitution(
                     [
-                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
                         "vijayawada_office_keepout_mask.map_odom_anchor.json",
                     ]
@@ -1231,7 +1378,7 @@ def generate_launch_description() -> LaunchDescription:
                 "static_map_yaml",
                 default_value=PathJoinSubstitution(
                     [
-                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
                         "vijayawada_office_keepout_mask.yaml",
                     ]
@@ -1243,7 +1390,7 @@ def generate_launch_description() -> LaunchDescription:
                 "saved_home_path",
                 default_value=PathJoinSubstitution(
                     [
-                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
                         "vijayawada_office_keepout_mask.home.json",
                     ]
@@ -1253,7 +1400,7 @@ def generate_launch_description() -> LaunchDescription:
                 "current_pose_path",
                 default_value=PathJoinSubstitution(
                     [
-                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
                         "vijayawada_office_keepout_mask.current_pose.json",
                     ]
@@ -1263,7 +1410,7 @@ def generate_launch_description() -> LaunchDescription:
                 "traversed_path_path",
                 default_value=PathJoinSubstitution(
                     [
-                        EnvironmentVariable("SN15_REPO_ROOT", default_value="/home/sn15/code/sn15-chinna"),
+                        EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
                         "vijayawada_office_keepout_mask.traversed_path.jsonl",
                     ]
@@ -1273,9 +1420,13 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("manual_teleop_linear_speed_mps", default_value="0.08"),
             DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
             DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
-            DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/collision_cmd_vel"),
+            DeclareLaunchArgument("manual_teleop_latch_commands", default_value="True"),
+            DeclareLaunchArgument("recovery_cmd_vel_topic", default_value="/sn15/recovery_cmd_vel"),
+            DeclareLaunchArgument("selected_cmd_vel_topic", default_value="/sn15/selected_cmd_vel"),
+            DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True"),
-            DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="True"),
+            DeclareLaunchArgument("enable_ultrasonic_safety", default_value="False"),
+            DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="False"),
             DeclareLaunchArgument(
                 "ultrasonic_serial_port",
                 default_value="/dev/serial/by-id/usb-Waveshare_RP2040_Zero_E6635C469F6E1628-if00",
@@ -1288,6 +1439,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("require_cuda", default_value="True"),
             OpaqueFunction(function=_cuda_preflight),
             ultrasonic_serial_bridge,
+            cmd_vel_mux,
             safety_gate,
             drive_bridge,
             TimerAction(
@@ -1299,9 +1451,10 @@ def generate_launch_description() -> LaunchDescription:
                         period=oak_startup_delay_s,
                         actions=[
                             LogInfo(msg="SN15 OAK-D startup window complete; starting Isaac ROS VSLAM and VSLAM gate"),
-                            visual_slam_left_converter,
-                            visual_slam_right_converter,
                             visual_slam,
+                            TimerAction(period=1.0, actions=[vslam_left_converter]),
+                            TimerAction(period=7.0, actions=[vslam_right_converter]),
+                            TimerAction(period=13.0, actions=[vslam_node]),
                             vslam_gate,
                             TimerAction(
                                 period=vslam_startup_delay_s,
@@ -1339,9 +1492,11 @@ def generate_launch_description() -> LaunchDescription:
                                                     LogInfo(msg="SN15 nvblox startup window complete; starting Nav2 lifecycle stack"),
                                                     nav2,
                                                     manual_teleop_relay,
+                                                    blocked_forward_recovery,
                                                     home_navigator,
                                                     navigation_supervisor,
                                                     round_trip_mission,
+                                                    patrol_mission,
                                                     exploration_mission,
                                                     run_recorder,
                                                     mapping_sweep,
@@ -1376,28 +1531,6 @@ def generate_launch_description() -> LaunchDescription:
                     target_action=visual_slam,
                     on_exit=[
                         OpaqueFunction(function=shutdown_once, kwargs={"reason": "visual_slam_launch_container exited"}),
-                    ],
-                )
-            ),
-            RegisterEventHandler(
-                OnProcessExit(
-                    target_action=visual_slam_left_converter,
-                    on_exit=[
-                        OpaqueFunction(
-                            function=shutdown_once,
-                            kwargs={"reason": "visual_slam_left_converter_container exited"},
-                        ),
-                    ],
-                )
-            ),
-            RegisterEventHandler(
-                OnProcessExit(
-                    target_action=visual_slam_right_converter,
-                    on_exit=[
-                        OpaqueFunction(
-                            function=shutdown_once,
-                            kwargs={"reason": "visual_slam_right_converter_container exited"},
-                        ),
                     ],
                 )
             ),

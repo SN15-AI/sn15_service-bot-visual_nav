@@ -1,0 +1,18 @@
+# Simple SN15 patrol points.
+# One waypoint per line. The robot visits the points from top to bottom.
+#
+# Format options:
+#   x y
+#   x y yaw_rad
+#   name x y
+#   name x y yaw_rad
+#
+# Optional settings:
+frame_id=map
+loop=true
+
+0.989 -0.21
+3.82 -0.186
+7.78 -0.117
+3.59 -2.74
+0.989 -0.21
