@@ -252,7 +252,19 @@ def apply_ultrasonic_safety(
     config.validate()
     if not config.enabled or ultrasonic_state is None or not latched_blocked:
         return linear_x, angular_z, False
-    if linear_x > 0.0:
+    blocked_sensors = set(ultrasonic_state.blocked_sensors)
+    stale_fail_closed = config.stale_blocks_forward and bool(ultrasonic_state.stale_sensors)
+    front_blocked = stale_fail_closed or any("front" in name for name in blocked_sensors)
+    rear_blocked = any("back" in name or "rear" in name for name in blocked_sensors)
+    left_blocked = "left" in blocked_sensors
+    right_blocked = "right" in blocked_sensors
+    pure_rotation = abs(linear_x) <= 0.01 and abs(angular_z) > 0.0
+    turning_toward_side_obstacle = pure_rotation and ((left_blocked and angular_z > 0.0) or (right_blocked and angular_z < 0.0))
+    if linear_x > 0.0 and front_blocked:
+        return 0.0, 0.0, True
+    if linear_x < 0.0 and rear_blocked:
+        return 0.0, 0.0, True
+    if turning_toward_side_obstacle:
         return 0.0, 0.0, True
     return linear_x, angular_z, False
 

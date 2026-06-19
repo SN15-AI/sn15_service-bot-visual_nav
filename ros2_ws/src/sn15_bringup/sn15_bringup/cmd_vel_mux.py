@@ -19,6 +19,7 @@ class CmdVelMux(Node):
         self.declare_parameter("publish_period_s", 0.05)
         self.declare_parameter("min_active_linear_mps", 0.005)
         self.declare_parameter("min_active_angular_radps", 0.01)
+        self.declare_parameter("extra_manual_cmd_vel_topic", "")
         self.config = CmdVelMuxConfig(
             source_timeout_s=float(self.get_parameter("source_timeout_s").value),
             min_active_linear_mps=float(self.get_parameter("min_active_linear_mps").value),
@@ -32,6 +33,12 @@ class CmdVelMux(Node):
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
         self._state_pub = self.create_publisher(String, "~/state", 10)
         self.create_subscription(Twist, "manual_cmd_vel", lambda msg: self._store("manual", msg), 10)
+        extra_manual_topic = str(self.get_parameter("extra_manual_cmd_vel_topic").value).strip()
+        if extra_manual_topic:
+            self.create_subscription(Twist, extra_manual_topic, lambda msg: self._store("manual", msg), 10)
+            self.get_logger().info(
+                f"SN15 command velocity mux also listening for manual input on {extra_manual_topic}"
+            )
         self.create_subscription(Twist, "recovery_cmd_vel", lambda msg: self._store("recovery", msg), 10)
         self.create_subscription(Twist, "nav_cmd_vel", lambda msg: self._store("nav", msg), 10)
         self.create_timer(float(self.get_parameter("publish_period_s").value), self._publish)

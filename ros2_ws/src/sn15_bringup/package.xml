@@ -20,6 +20,7 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>depthai_ros_driver_v3</exec_depend>
   <exec_depend>depthimage_to_laserscan</exec_depend>
+  <exec_depend>rplidar_ros</exec_depend>
   <exec_depend>isaac_ros_image_proc</exec_depend>
   <exec_depend>isaac_ros_ess</exec_depend>
   <exec_depend>isaac_ros_stereo_image_proc</exec_depend>

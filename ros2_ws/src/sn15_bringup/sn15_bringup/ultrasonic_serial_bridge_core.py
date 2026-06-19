@@ -15,10 +15,13 @@ class UltrasonicSerialConfig:
     field_of_view_rad: float = 0.52
 
     def validate(self) -> None:
-        if len(self.sensor_names) != 3:
-            raise ValueError("sensor_names must contain exactly three sensors")
-        if set(self.sensor_names) != {"front_left", "front_center", "front_right"}:
-            raise ValueError("sensor_names must be a permutation of front_left, front_center, front_right")
+        if not self.sensor_names:
+            raise ValueError("sensor_names must contain at least one sensor")
+        if len(set(self.sensor_names)) != len(self.sensor_names):
+            raise ValueError("sensor_names must be unique")
+        for name in self.sensor_names:
+            if not name:
+                raise ValueError("sensor_names must not contain empty names")
         if self.min_range_m <= 0.0:
             raise ValueError("min_range_m must be positive")
         if self.max_range_m <= self.min_range_m:
@@ -27,7 +30,7 @@ class UltrasonicSerialConfig:
             raise ValueError("field_of_view_rad must be positive")
 
 
-def parse_ultrasonic_csv_line(line: str, *, config: UltrasonicSerialConfig) -> tuple[float, float, float] | None:
+def parse_ultrasonic_csv_line(line: str, *, config: UltrasonicSerialConfig) -> tuple[float, ...] | None:
     config.validate()
     stripped = line.strip()
     if not stripped:

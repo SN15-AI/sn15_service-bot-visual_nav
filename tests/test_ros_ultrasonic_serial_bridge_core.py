@@ -22,6 +22,20 @@ class UltrasonicSerialBridgeCoreTests(TestCase):
 
         self.assertEqual(config.sensor_names, ("front_right", "front_center", "front_left"))
 
+    def test_parses_rear_nano_five_csv_ranges(self) -> None:
+        config = UltrasonicSerialConfig(sensor_names=("left", "back_left", "middle_back", "back_right", "right"))
+
+        self.assertEqual(
+            parse_ultrasonic_csv_line("0.51,0.52,0.53,0.54,0.55\r\n", config=config),
+            (0.51, 0.52, 0.53, 0.54, 0.55),
+        )
+
+    def test_rejects_invalid_sensor_names(self) -> None:
+        with self.assertRaises(ValueError):
+            UltrasonicSerialConfig(sensor_names=()).validate()
+        with self.assertRaises(ValueError):
+            UltrasonicSerialConfig(sensor_names=("left", "left")).validate()
+
     def test_rejects_malformed_lines(self) -> None:
         config = UltrasonicSerialConfig()
 

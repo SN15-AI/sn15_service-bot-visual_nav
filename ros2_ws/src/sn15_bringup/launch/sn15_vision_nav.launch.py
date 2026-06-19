@@ -124,13 +124,16 @@ def generate_launch_description() -> LaunchDescription:
     manual_teleop_angular_speed_radps = LaunchConfiguration("manual_teleop_angular_speed_radps")
     manual_teleop_command_timeout_s = LaunchConfiguration("manual_teleop_command_timeout_s")
     manual_teleop_latch_commands = LaunchConfiguration("manual_teleop_latch_commands")
+    enable_blocked_forward_recovery = LaunchConfiguration("enable_blocked_forward_recovery")
     recovery_cmd_vel_topic = LaunchConfiguration("recovery_cmd_vel_topic")
     selected_cmd_vel_topic = LaunchConfiguration("selected_cmd_vel_topic")
     safety_gate_cmd_vel_in_topic = LaunchConfiguration("safety_gate_cmd_vel_in_topic")
     safety_enforce_vslam_health = LaunchConfiguration("safety_enforce_vslam_health")
     enable_ultrasonic_safety = LaunchConfiguration("enable_ultrasonic_safety")
     enable_ultrasonic_serial_bridge = LaunchConfiguration("enable_ultrasonic_serial_bridge")
+    enable_rplidar = LaunchConfiguration("enable_rplidar")
     ultrasonic_serial_port = LaunchConfiguration("ultrasonic_serial_port")
+    rear_ultrasonic_serial_port = LaunchConfiguration("rear_ultrasonic_serial_port")
     enable_nvblox_perception = LaunchConfiguration("enable_nvblox_perception")
     nvblox_params = LaunchConfiguration("nvblox_params")
     enable_ess_depth = LaunchConfiguration("enable_ess_depth")
@@ -520,8 +523,9 @@ def generate_launch_description() -> LaunchDescription:
                 "initialpose_topic": "/initialpose",
                 "odometry_topic": "/sn15_vslam_gate/odometry",
                 "vslam_health_topic": "/sn15_vslam_gate/health",
-                "static_map_topic": "/map",
+                "static_map_topic": "/sn15/static_map",
                 "traversed_path_topic": "/sn15/traversed_path",
+                "static_map_yaml_path": static_map_yaml,
                 "persist_path": map_odom_anchor_path,
                 "home_pose_path": saved_home_path,
                 "current_pose_path": current_pose_path,
@@ -531,6 +535,7 @@ def generate_launch_description() -> LaunchDescription:
                 "traversed_path_min_yaw_rad": 0.03,
                 "traversed_path_max_poses": 2000,
                 "max_map_pose_jump_without_initialpose_m": 0.35,
+                "preserve_map_pose_across_odom_reseed": True,
                 "load_persisted_transform": False,
                 "initialize_from_persisted_map_base": assume_start_at_saved_home,
                 "startup_pose_source": startup_pose_source,
@@ -590,10 +595,11 @@ def generate_launch_description() -> LaunchDescription:
                 "publish_period_s": 0.05,
                 "min_active_linear_mps": 0.005,
                 "min_active_angular_radps": 0.01,
+                "extra_manual_cmd_vel_topic": "/cmd_vel",
             }
         ],
         remappings=[
-            ("nav_cmd_vel", "/sn15/collision_cmd_vel"),
+            ("nav_cmd_vel", "/cmd_vel_smoothed"),
             ("manual_cmd_vel", manual_teleop_cmd_vel_topic),
             ("recovery_cmd_vel", recovery_cmd_vel_topic),
             ("cmd_vel_out", selected_cmd_vel_topic),
@@ -605,6 +611,7 @@ def generate_launch_description() -> LaunchDescription:
         executable="sn15_blocked_forward_recovery",
         name="sn15_blocked_forward_recovery",
         output="screen",
+        condition=IfCondition(enable_blocked_forward_recovery),
         parameters=[
             {
                 "forward_trigger_mps": 0.015,
@@ -618,7 +625,7 @@ def generate_launch_description() -> LaunchDescription:
         remappings=[
             ("nav_cmd_vel", "/sn15/collision_cmd_vel"),
             ("safety_state", "/sn15_safety_gate/state"),
-            ("obstacle_scan", "/oak/rgbd/scan"),
+            ("obstacle_scan", "/scan"),
             ("cmd_vel_out", recovery_cmd_vel_topic),
         ],
     )
@@ -765,16 +772,16 @@ def generate_launch_description() -> LaunchDescription:
                 "camera_x_m": 0.26,
                 "camera_y_m": -0.01,
                 "camera_z_m": 0.45,
-                "min_obstacle_height_m": 0.08,
+                "min_obstacle_height_m": 0.12,
                 "max_obstacle_height_m": 1.20,
                 "range_min_m": 0.12,
-                "range_max_m": 2.5,
+                "range_max_m": 2.0,
                 "angle_min_rad": -0.95,
                 "angle_max_rad": 0.95,
                 "angle_increment_rad": 0.01,
                 "row_stride": 3,
                 "col_stride": 2,
-                "min_points_per_bin": 2,
+                "min_points_per_bin": 4,
                 "self_mask_front_m": 0.36,
                 "self_mask_rear_m": 0.34,
                 "self_mask_half_width_m": 0.24,
@@ -889,7 +896,7 @@ def generate_launch_description() -> LaunchDescription:
                 "require_map_pose_alignment": True,
                 "map_pose_alignment_timeout_s": 1.5,
                 "reject_unconfirmed_current_pose_startup": True,
-                "directional_depth_safety_enabled": True,
+                "directional_depth_safety_enabled": False,
                 "directional_depth_forward_stop_distance_m": 0.65,
                 "directional_depth_forward_half_angle_rad": 0.42,
                 "directional_depth_forward_corridor_start_m": -0.05,
@@ -901,29 +908,75 @@ def generate_launch_description() -> LaunchDescription:
                 "directional_depth_trigger_consecutive_scans": 3,
                 "directional_depth_release_consecutive_scans": 6,
                 "ultrasonic_safety_enabled": enable_ultrasonic_safety,
-                "ultrasonic_stop_distance_m": 0.45,
+                "ultrasonic_stop_distance_m": 0.25,
                 "ultrasonic_default_min_range_m": 0.03,
                 "ultrasonic_default_max_range_m": 4.0,
                 "ultrasonic_stale_timeout_s": 0.45,
                 "ultrasonic_stale_blocks_forward": False,
                 "ultrasonic_trigger_consecutive_readings": 2,
                 "ultrasonic_release_consecutive_readings": 4,
+                "ultrasonic_topic_prefix": "/sn15/ultrasonic",
+                "ultrasonic_sensor_names": [
+                    "front_left",
+                    "front_center",
+                    "front_right",
+                    "left",
+                    "back_left",
+                    "middle_back",
+                    "back_right",
+                    "right",
+                ],
             }
         ],
         remappings=[
             ("cmd_vel_in", safety_gate_cmd_vel_in_topic),
             ("cmd_vel_out", "/sn15/safe_cmd_vel"),
-            ("obstacle_scan", "/oak/rgbd/scan"),
-            ("ultrasonic_front_left", "/sn15/ultrasonic/front_left"),
-            ("ultrasonic_front_center", "/sn15/ultrasonic/front_center"),
-            ("ultrasonic_front_right", "/sn15/ultrasonic/front_right"),
+            ("obstacle_scan", "/scan"),
         ],
     )
 
-    ultrasonic_serial_bridge = Node(
+    rplidar_tf = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="sn15_rplidar_tf",
+        condition=IfCondition(PythonExpression(["'", enable_rplidar, "'.lower() in ['true', '1', 'yes']"])),
+        arguments=[
+            "--x",
+            "0.34",
+            "--y",
+            "0.0",
+            "--z",
+            "0.18",
+            "--yaw",
+            "3.19",
+            "--frame-id",
+            "base_link",
+            "--child-frame-id",
+            "laser",
+        ],
+    )
+
+    rplidar = Node(
+        package="rplidar_ros",
+        executable="rplidar_composition",
+        name="sn15_rplidar",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_rplidar, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "serial_port": "/dev/ttyrpl",
+                "serial_baudrate": 256000,
+                "frame_id": "laser",
+                "inverted": False,
+                "angle_compensate": False,
+            }
+        ],
+    )
+
+    front_ultrasonic_serial_bridge = Node(
         package="sn15_bringup",
         executable="sn15_ultrasonic_serial_bridge",
-        name="sn15_ultrasonic_serial_bridge",
+        name="sn15_front_ultrasonic_serial_bridge",
         output="screen",
         condition=IfCondition(PythonExpression(["'", enable_ultrasonic_serial_bridge, "'.lower() in ['true', '1', 'yes']"])),
         parameters=[
@@ -933,6 +986,25 @@ def generate_launch_description() -> LaunchDescription:
                 "min_range_m": 0.03,
                 "max_range_m": 4.0,
                 "field_of_view_rad": 0.52,
+                "sensor_names": ["front_right", "front_center", "front_left"],
+            }
+        ],
+    )
+
+    rear_ultrasonic_serial_bridge = Node(
+        package="sn15_bringup",
+        executable="sn15_ultrasonic_serial_bridge",
+        name="sn15_rear_ultrasonic_serial_bridge",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_ultrasonic_serial_bridge, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "port": rear_ultrasonic_serial_port,
+                "baud": 115200,
+                "min_range_m": 0.03,
+                "max_range_m": 4.0,
+                "field_of_view_rad": 0.52,
+                "sensor_names": ["left", "back_left", "middle_back", "back_right", "right"],
             }
         ],
     )
@@ -1356,7 +1428,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
             DeclareLaunchArgument("nvblox_activation_delay_s", default_value="1.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
-            DeclareLaunchArgument("navigation_perception_topic", default_value="/oak/rgbd/scan"),
+            DeclareLaunchArgument("navigation_perception_topic", default_value="/scan"),
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
             DeclareLaunchArgument("enable_navigation_supervisor", default_value="True"),
             DeclareLaunchArgument("enable_static_map_server", default_value="True"),
@@ -1384,8 +1456,8 @@ def generate_launch_description() -> LaunchDescription:
                     ]
                 ),
             ),
-            DeclareLaunchArgument("enable_rviz_teleop", default_value="True"),
-            DeclareLaunchArgument("enable_home_navigator", default_value="True"),
+            DeclareLaunchArgument("enable_rviz_teleop", default_value="False"),
+            DeclareLaunchArgument("enable_home_navigator", default_value="False"),
             DeclareLaunchArgument(
                 "saved_home_path",
                 default_value=PathJoinSubstitution(
@@ -1421,15 +1493,21 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
             DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
             DeclareLaunchArgument("manual_teleop_latch_commands", default_value="True"),
+            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="False"),
             DeclareLaunchArgument("recovery_cmd_vel_topic", default_value="/sn15/recovery_cmd_vel"),
             DeclareLaunchArgument("selected_cmd_vel_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True"),
-            DeclareLaunchArgument("enable_ultrasonic_safety", default_value="False"),
-            DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="False"),
+            DeclareLaunchArgument("enable_ultrasonic_safety", default_value="True"),
+            DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="True"),
+            DeclareLaunchArgument("enable_rplidar", default_value="True"),
             DeclareLaunchArgument(
                 "ultrasonic_serial_port",
                 default_value="/dev/serial/by-id/usb-Waveshare_RP2040_Zero_E6635C469F6E1628-if00",
+            ),
+            DeclareLaunchArgument(
+                "rear_ultrasonic_serial_port",
+                default_value="/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0",
             ),
             DeclareLaunchArgument("enable_nvblox_perception", default_value="True"),
             DeclareLaunchArgument(
@@ -1438,7 +1516,10 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument("require_cuda", default_value="True"),
             OpaqueFunction(function=_cuda_preflight),
-            ultrasonic_serial_bridge,
+            rplidar_tf,
+            rplidar,
+            front_ultrasonic_serial_bridge,
+            rear_ultrasonic_serial_bridge,
             cmd_vel_mux,
             safety_gate,
             drive_bridge,

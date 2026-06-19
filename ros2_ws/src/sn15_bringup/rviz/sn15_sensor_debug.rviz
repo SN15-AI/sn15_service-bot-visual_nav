@@ -1,0 +1,194 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Alpha: 0.5
+      Cell Size: 1
+      Class: rviz_default_plugins/Grid
+      Color: 160; 160; 164
+      Enabled: true
+      Line Style:
+        Line Width: 0.03
+        Value: Lines
+      Name: Grid
+      Plane: XY
+      Plane Cell Count: 10
+      Reference Frame: base_link
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Frame Timeout: 15
+      Frames:
+        All Enabled: true
+      Marker Scale: 0.4
+      Name: TF
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+      Update Interval: 0
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
+      Color: 60; 200; 255
+      Color Transformer: FlatColor
+      Decay Time: 0.5
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: RPLidar A2M12 Scan
+      Position Transformer: XYZ
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.025
+      Style: Points
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /scan
+      Use Fixed Frame: true
+      Use rainbow: false
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 90; 80
+      Enabled: true
+      Name: Front Left Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/front_left
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 90; 80
+      Enabled: true
+      Name: Front Center Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/front_center
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 90; 80
+      Enabled: true
+      Name: Front Right Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/front_right
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 190; 60
+      Enabled: true
+      Name: Left Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/left
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 190; 60
+      Enabled: true
+      Name: Back Left Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/back_left
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 190; 60
+      Enabled: true
+      Name: Middle Back Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/middle_back
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 190; 60
+      Enabled: true
+      Name: Back Right Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/back_right
+      Value: true
+    - Alpha: 0.75
+      Class: rviz_default_plugins/Range
+      Color: 255; 190; 60
+      Enabled: true
+      Name: Right Ultrasonic
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sn15/ultrasonic/right
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: base_link
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 4
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0
+      Name: Current View
+      Pitch: 1.5708
+      Target Frame: base_link
+      Yaw: 1.5708
+Window Geometry:
+  Displays:
+    collapsed: false
+  Height: 900
+  Width: 1200
+  X: 80
+  Y: 80

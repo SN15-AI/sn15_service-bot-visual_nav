@@ -13,6 +13,7 @@ setup(
             f"share/{package_name}/launch",
             [
                 "launch/sn15_vision_nav.launch.py",
+                "launch/sn15_sensor_debug.launch.py",
                 "launch/sn15_oak_mapping.launch.py",
                 "launch/sn15_oak_autonomous_mapping.launch.py",
                 "launch/sn15_oak_map_view.launch.py",
@@ -42,6 +43,7 @@ setup(
                 "behavior_trees/sn15_abort_on_stuck.xml",
                 "behavior_trees/sn15_through_poses_abort_on_stuck.xml",
                 "behavior_trees/sn15_replanning_with_backtrack.xml",
+                "behavior_trees/sn15_through_poses_replanning_with_backtrack.xml",
             ],
         ),
         (
@@ -49,6 +51,7 @@ setup(
             [
                 "rviz/sn15_live.rviz",
                 "rviz/sn15_nav_only.rviz",
+                "rviz/sn15_sensor_debug.rviz",
                 "rviz/sn15_map_goal.rviz",
                 "rviz/sn15_oak_mapping_live.rviz",
                 "rviz/sn15_oak_nvblox_mapping.rviz",

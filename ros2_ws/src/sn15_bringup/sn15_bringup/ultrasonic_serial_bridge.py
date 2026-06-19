@@ -8,7 +8,6 @@ from typing import Any
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Range
 from std_msgs.msg import String
 
@@ -38,15 +37,17 @@ class UltrasonicSerialBridge(Node):
         self.declare_parameter("max_range_m", 4.0)
         self.declare_parameter("field_of_view_rad", 0.52)
         self.declare_parameter("frame_prefix", "sn15_ultrasonic_")
+        self.declare_parameter("sensor_names", list(UltrasonicSerialConfig().sensor_names))
         self.declare_parameter("state_publish_period_s", 1.0)
         self.config = UltrasonicSerialConfig(
+            sensor_names=tuple(str(name) for name in self.get_parameter("sensor_names").value),
             min_range_m=float(self.get_parameter("min_range_m").value),
             max_range_m=float(self.get_parameter("max_range_m").value),
             field_of_view_rad=float(self.get_parameter("field_of_view_rad").value),
         )
         self.config.validate()
         self._range_pubs = {
-            name: self.create_publisher(Range, f"/sn15/ultrasonic/{name}", qos_profile_sensor_data)
+            name: self.create_publisher(Range, f"/sn15/ultrasonic/{name}", 10)
             for name in self.config.sensor_names
         }
         self._state_pub = self.create_publisher(String, "~/state", 10)
@@ -62,7 +63,7 @@ class UltrasonicSerialBridge(Node):
         self.create_timer(float(self.get_parameter("state_publish_period_s").value), self._publish_state)
         self.get_logger().info(
             f"SN15 ultrasonic serial bridge reading {self.get_parameter('port').value} "
-            f"at {self.get_parameter('baud').value} baud"
+            f"at {self.get_parameter('baud').value} baud for {self.config.sensor_names}"
         )
 
     def destroy_node(self) -> bool:
@@ -123,6 +124,7 @@ class UltrasonicSerialBridge(Node):
             "lines_received": self._lines_received,
             "valid_samples": self._valid_samples,
             "invalid_lines": self._invalid_lines,
+            "sensor_names": list(self.config.sensor_names),
             "last_valid_age_s": age_s,
             "last_error": self._last_error,
             "ready": age_s is not None and age_s <= 1.0 and not self._last_error,

@@ -64,6 +64,7 @@ class MapOdomAnchor(Node):
         self.declare_parameter("static_map_topic", "/sn15/static_map")
         self.declare_parameter("state_topic", "~/state")
         self.declare_parameter("traversed_path_topic", "/sn15/traversed_path")
+        self.declare_parameter("static_map_yaml_path", "")
         self.declare_parameter("publish_period_s", 0.05)
         self.declare_parameter("persist_path", "")
         self.declare_parameter("home_pose_path", "")
@@ -74,6 +75,7 @@ class MapOdomAnchor(Node):
         self.declare_parameter("traversed_path_min_yaw_rad", 0.03)
         self.declare_parameter("traversed_path_max_poses", 2000)
         self.declare_parameter("max_map_pose_jump_without_initialpose_m", 0.35)
+        self.declare_parameter("preserve_map_pose_across_odom_reseed", False)
         self.declare_parameter("load_persisted_transform", False)
         self.declare_parameter("initialize_from_persisted_map_base", True)
         self.declare_parameter("startup_pose_source", "saved_home")
@@ -89,12 +91,16 @@ class MapOdomAnchor(Node):
         self._home_pose_path = Path(str(self.get_parameter("home_pose_path").value)).expanduser()
         self._current_pose_path = Path(str(self.get_parameter("current_pose_path").value)).expanduser()
         self._traversed_path_path = Path(str(self.get_parameter("traversed_path_path").value)).expanduser()
+        self._static_map_yaml_path = str(self.get_parameter("static_map_yaml_path").value)
         self._persist_current_pose_period_s = float(self.get_parameter("persist_current_pose_period_s").value)
         self._traversed_path_min_translation_m = float(self.get_parameter("traversed_path_min_translation_m").value)
         self._traversed_path_min_yaw_rad = float(self.get_parameter("traversed_path_min_yaw_rad").value)
         self._traversed_path_max_poses = int(self.get_parameter("traversed_path_max_poses").value)
         self._max_map_pose_jump_without_initialpose_m = float(
             self.get_parameter("max_map_pose_jump_without_initialpose_m").value
+        )
+        self._preserve_map_pose_on_odom_reseed = bool(
+            self.get_parameter("preserve_map_pose_across_odom_reseed").value
         )
         self._load_persisted = bool(self.get_parameter("load_persisted_transform").value)
         self._initialize_from_persisted_map_base = bool(
@@ -116,6 +122,9 @@ class MapOdomAnchor(Node):
         self._vslam_ready = False
         self._vslam_reason = "no VSLAM health received"
         self._odom_reseed_count = 0
+        self._localization_fault_count = 0
+        self._localization_fault_reason: str | None = None
+        self._last_fault_map_pose_jump_m: float | None = None
         self._persisted_map_base = self._load_persisted_map_base() if self._initialize_from_persisted_map_base else None
         self._map_odom = self._load_persisted_transform() if self._load_persisted else None
         self._initialized_from_persisted_map_base = False
@@ -180,6 +189,9 @@ class MapOdomAnchor(Node):
         self._latest_odom_base = odom_base
         self._try_initialize_from_persisted_map_base()
         self._preserve_map_pose_across_odom_reseed(previous_map_base, odom_base)
+        if self._localization_fault_reason is not None:
+            self._publish()
+            return
         if not self._vslam_ready:
             self._publish()
             return
@@ -227,6 +239,7 @@ class MapOdomAnchor(Node):
                 )
                 return
         self._map_odom = map_to_odom_from_pose_estimate(map_base, self._latest_odom_base)
+        self._clear_localization_fault()
         self._last_initialpose_s = time()
         self._persist_transform(map_base)
         self._reset_traversed_path_segment("rviz_initialpose", map_base)
@@ -286,6 +299,7 @@ class MapOdomAnchor(Node):
                 )
                 return response
         self._map_odom = map_to_odom_from_pose_estimate(home_map_base, self._latest_odom_base)
+        self._clear_localization_fault()
         self._persisted_map_base = home_map_base
         self._persisted_map_base_source = str(self._home_pose_path)
         self._persisted_map_base_source_kind = "saved_home"
@@ -330,7 +344,7 @@ class MapOdomAnchor(Node):
     def _publish_state(self) -> None:
         current_map_base = self._current_map_base()
         payload = {
-            "ready": self._map_odom is not None,
+            "ready": self._map_odom is not None and self._localization_fault_reason is None,
             "map_frame": self._map_frame,
             "odom_frame": self._odom_frame,
             "base_frame": self._base_frame,
@@ -338,6 +352,10 @@ class MapOdomAnchor(Node):
             "vslam_ready": self._vslam_ready,
             "vslam_reason": self._vslam_reason,
             "odom_reseed_count": self._odom_reseed_count,
+            "localization_faulted": self._localization_fault_reason is not None,
+            "localization_fault_count": self._localization_fault_count,
+            "localization_fault_reason": self._localization_fault_reason,
+            "last_fault_map_pose_jump_m": self._last_fault_map_pose_jump_m,
             "static_map_available": self._static_map is not None,
             "loaded_persisted_transform": self._load_persisted,
             "initialized_from_persisted_map_base": self._initialized_from_persisted_map_base,
@@ -386,6 +404,23 @@ class MapOdomAnchor(Node):
         jump_m = (dx * dx + dy * dy) ** 0.5
         if jump_m <= self._max_map_pose_jump_without_initialpose_m:
             return
+        if not self._preserve_map_pose_on_odom_reseed:
+            self._localization_fault_count += 1
+            self._last_fault_map_pose_jump_m = jump_m
+            self._localization_fault_reason = (
+                "VSLAM odometry jumped without explicit map alignment: "
+                f"projected_jump={jump_m:.3f}m threshold={self._max_map_pose_jump_without_initialpose_m:.3f}m; "
+                "motion blocked until reset to saved home or RViz 2D Pose Estimate"
+            )
+            self._reset_traversed_path_segment("localization_fault", previous_map_base)
+            self.get_logger().error(
+                "blocked navigation after VSLAM odometry jump instead of rewriting map->odom: "
+                f"projected_jump={jump_m:.3f}m previous_map_base=({previous_map_base.x:.3f}, "
+                f"{previous_map_base.y:.3f}, {previous_map_base.yaw:.3f}) "
+                f"odom_base=({odom_base.x:.3f}, {odom_base.y:.3f}, {odom_base.yaw:.3f}) "
+                f"vslam_ready={self._vslam_ready} vslam_reason={self._vslam_reason}"
+            )
+            return
         self._map_odom = map_to_odom_from_pose_estimate(previous_map_base, odom_base)
         self._odom_reseed_count += 1
         self._persist_transform(previous_map_base)
@@ -397,6 +432,10 @@ class MapOdomAnchor(Node):
             f"new_map_odom=({self._map_odom.x:.3f}, {self._map_odom.y:.3f}, {self._map_odom.yaw:.3f}) "
             f"vslam_ready={self._vslam_ready} vslam_reason={self._vslam_reason}"
         )
+
+    def _clear_localization_fault(self) -> None:
+        self._localization_fault_reason = None
+        self._last_fault_map_pose_jump_m = None
 
     def _lookup_static_map_cell(self, map_x_m: float, map_y_m: float) -> int | None:
         if self._static_map is None:
@@ -653,7 +692,7 @@ class MapOdomAnchor(Node):
             "format": "sn15_static_map_home_pose_v1",
             "frame_id": self._map_frame,
             "label": label,
-            "map_yaml": "vijayawada_office_keepout_mask.yaml",
+            "map_yaml": self._static_map_yaml_path,
             "pose": {
                 "x_m": map_base.x,
                 "y_m": map_base.y,

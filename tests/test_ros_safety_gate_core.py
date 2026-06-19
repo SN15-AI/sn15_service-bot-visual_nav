@@ -222,6 +222,25 @@ class SafetyGateCoreTests(TestCase):
         self.assertEqual(apply_ultrasonic_safety(0.08, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
         self.assertEqual(apply_ultrasonic_safety(-0.04, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (-0.04, 0.0, False))
 
+    def test_ultrasonic_safety_allows_forward_with_side_or_rear_obstacle(self) -> None:
+        config = UltrasonicSafetyConfig(stop_distance_m=0.25)
+        state = ultrasonic_safety_state(
+            (
+                UltrasonicReading("right", 0.17, 0.03, 4.0, 0.01),
+                UltrasonicReading("middle_back", 0.18, 0.03, 4.0, 0.01),
+                UltrasonicReading("front_center", 0.80, 0.03, 4.0, 0.01),
+            ),
+            expected_sensor_names=("right", "middle_back", "front_center"),
+            config=config,
+        )
+
+        self.assertTrue(state.blocked)
+        self.assertEqual(state.blocked_sensors, ("middle_back", "right"))
+        self.assertEqual(apply_ultrasonic_safety(0.08, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.08, 0.0, False))
+        self.assertEqual(apply_ultrasonic_safety(-0.04, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_ultrasonic_safety(0.0, -0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_ultrasonic_safety(0.0, 0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.12, False))
+
     def test_ultrasonic_safety_treats_clear_saturated_readings_as_traversable(self) -> None:
         config = UltrasonicSafetyConfig(stop_distance_m=0.45)
         state = ultrasonic_safety_state(
@@ -279,7 +298,12 @@ class SafetyGateCoreTests(TestCase):
 
     def test_navigation_behavior_trees_do_not_spin_in_place_for_recovery(self) -> None:
         tree_dir = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "behavior_trees"
-        for tree_name in ("sn15_abort_on_stuck.xml", "sn15_through_poses_abort_on_stuck.xml", "sn15_replanning_with_backtrack.xml"):
+        for tree_name in (
+            "sn15_abort_on_stuck.xml",
+            "sn15_through_poses_abort_on_stuck.xml",
+            "sn15_replanning_with_backtrack.xml",
+            "sn15_through_poses_replanning_with_backtrack.xml",
+        ):
             root = ET.parse(tree_dir / tree_name).getroot()
             tags = {element.tag for element in root.iter()}
 
@@ -297,16 +321,17 @@ class SafetyGateCoreTests(TestCase):
             for node in follow_path_nodes:
                 self.assertEqual(node.attrib.get("goal_checker_id"), "{selected_goal_checker}")
 
-    def test_nav2_params_load_no_automatic_motion_recovery_for_validation(self) -> None:
+    def test_nav2_params_load_bounded_backup_recovery_without_spin(self) -> None:
         params_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "nav2_params.yaml"
         params = yaml.safe_load(params_path.read_text())
         bt_nav_params = params["bt_navigator"]["ros__parameters"]
-        behavior_plugins = params["behavior_server"]["ros__parameters"]["behavior_plugins"]
+        behavior_params = params["behavior_server"]["ros__parameters"]
+        behavior_plugins = behavior_params["behavior_plugins"]
 
         self.assertNotIn("plugin_lib_names", bt_nav_params)
         self.assertNotIn("spin", behavior_plugins)
-        self.assertNotIn("backup", behavior_plugins)
-        self.assertEqual(behavior_plugins, ["wait"])
+        self.assertEqual(behavior_plugins, ["backup", "wait"])
+        self.assertEqual(behavior_params["backup"]["plugin"], "nav2_behaviors::BackUp")
 
     def test_fastdds_profile_disables_builtin_shm_transport(self) -> None:
         profile_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "fastdds_no_shm.xml"

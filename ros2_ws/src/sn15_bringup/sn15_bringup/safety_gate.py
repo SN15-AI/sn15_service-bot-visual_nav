@@ -72,6 +72,8 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("ultrasonic_stale_blocks_forward", False)
         self.declare_parameter("ultrasonic_trigger_consecutive_readings", 2)
         self.declare_parameter("ultrasonic_release_consecutive_readings", 4)
+        self.declare_parameter("ultrasonic_topic_prefix", "/sn15/ultrasonic")
+        self.declare_parameter("ultrasonic_sensor_names", ["front_left", "front_center", "front_right"])
         self.config = SafetyGateConfig(
             watchdog_timeout_s=float(self.get_parameter("watchdog_timeout_s").value),
             zero_publish_period_s=float(self.get_parameter("zero_publish_period_s").value),
@@ -131,15 +133,21 @@ class SafetyCmdVelGate(Node):
         self._ultrasonic_state: UltrasonicSafetyState | None = None
         self._ultrasonic_latch = UltrasonicSafetyLatchState()
         self._ultrasonic_readings: dict[str, tuple[UltrasonicReading, float]] = {}
+        self._ultrasonic_sensor_names = tuple(str(name) for name in self.get_parameter("ultrasonic_sensor_names").value)
+        ultrasonic_topic_prefix = str(self.get_parameter("ultrasonic_topic_prefix").value).rstrip("/")
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
         state_qos = QoSProfile(depth=1)
         state_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
         self._state_pub = self.create_publisher(String, "~/state", state_qos)
         self._cmd_sub = self.create_subscription(Twist, "cmd_vel_in", self._on_cmd_vel, 10)
         self._scan_sub = self.create_subscription(LaserScan, "obstacle_scan", self._on_obstacle_scan, qos_profile_sensor_data)
-        self.create_subscription(Range, "ultrasonic_front_left", lambda msg: self._on_ultrasonic_range("front_left", msg), qos_profile_sensor_data)
-        self.create_subscription(Range, "ultrasonic_front_center", lambda msg: self._on_ultrasonic_range("front_center", msg), qos_profile_sensor_data)
-        self.create_subscription(Range, "ultrasonic_front_right", lambda msg: self._on_ultrasonic_range("front_right", msg), qos_profile_sensor_data)
+        for sensor_name in self._ultrasonic_sensor_names:
+            self.create_subscription(
+                Range,
+                f"{ultrasonic_topic_prefix}/{sensor_name}",
+                lambda msg, name=sensor_name: self._on_ultrasonic_range(name, msg),
+                qos_profile_sensor_data,
+            )
         self._estop_sub = self.create_subscription(Bool, "~/estop_cmd", self._on_estop_cmd, 10)
         self._reset_sub = self.create_subscription(Bool, "~/reset_cmd", self._on_reset_cmd, 10)
         self._vslam_health_sub = self.create_subscription(String, "/sn15_vslam_gate/health", self._on_vslam_health, state_qos)
@@ -281,7 +289,7 @@ class SafetyCmdVelGate(Node):
             )
         self._ultrasonic_state = ultrasonic_safety_state(
             tuple(readings),
-            expected_sensor_names=("front_left", "front_center", "front_right"),
+            expected_sensor_names=self._ultrasonic_sensor_names,
             config=self.ultrasonic_config,
         )
         self._ultrasonic_latch = update_ultrasonic_safety_latch(
