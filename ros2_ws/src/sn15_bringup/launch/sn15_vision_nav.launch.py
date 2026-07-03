@@ -68,6 +68,12 @@ def generate_launch_description() -> LaunchDescription:
     enable_oak_usb_monitor = LaunchConfiguration("enable_oak_usb_monitor")
     arm_token = LaunchConfiguration("arm_token")
     drive_confirm = LaunchConfiguration("drive_confirm")
+    enable_wheel_feedback = LaunchConfiguration("enable_wheel_feedback")
+    wheel_feedback_counts_per_revolution = LaunchConfiguration("wheel_feedback_counts_per_revolution")
+    wheel_base_m = LaunchConfiguration("wheel_base_m")
+    wheel_radius_m = LaunchConfiguration("wheel_radius_m")
+    vslam_gate_publish_tf = LaunchConfiguration("vslam_gate_publish_tf")
+    vslam_gate_max_publish_rate_hz = LaunchConfiguration("vslam_gate_max_publish_rate_hz")
     enable_round_trip_mission = LaunchConfiguration("enable_round_trip_mission")
     mission_confirm = LaunchConfiguration("mission_confirm")
     enable_exploration_mission = LaunchConfiguration("enable_exploration_mission")
@@ -93,6 +99,9 @@ def generate_launch_description() -> LaunchDescription:
     vslam_startup_delay_s = LaunchConfiguration("vslam_startup_delay_s")
     vslam_tracking_mode = LaunchConfiguration("vslam_tracking_mode")
     vslam_enable_image_denoising = LaunchConfiguration("vslam_enable_image_denoising")
+    enable_visual_slam = LaunchConfiguration("enable_visual_slam")
+    vslam_imu_topic = LaunchConfiguration("vslam_imu_topic")
+    vslam_imu_frame = LaunchConfiguration("vslam_imu_frame")
     enable_mapping_sweep = LaunchConfiguration("enable_mapping_sweep")
     mapping_sweep_confirm = LaunchConfiguration("mapping_sweep_confirm")
     mapping_sweep_leg_distance_m = LaunchConfiguration("mapping_sweep_leg_distance_m")
@@ -108,8 +117,11 @@ def generate_launch_description() -> LaunchDescription:
     navigation_perception_type = LaunchConfiguration("navigation_perception_type")
     enable_navigation_supervisor = LaunchConfiguration("enable_navigation_supervisor")
     enable_static_map_server = LaunchConfiguration("enable_static_map_server")
+    enable_amcl_localization = LaunchConfiguration("enable_amcl_localization")
     static_map_yaml = LaunchConfiguration("static_map_yaml")
     enable_map_odom_anchor = LaunchConfiguration("enable_map_odom_anchor")
+    map_odom_anchor_odometry_topic = LaunchConfiguration("map_odom_anchor_odometry_topic")
+    map_odom_anchor_require_vslam_health = LaunchConfiguration("map_odom_anchor_require_vslam_health")
     map_odom_anchor_path = LaunchConfiguration("map_odom_anchor_path")
     startup_pose_source = LaunchConfiguration("startup_pose_source")
     assume_start_at_saved_home = LaunchConfiguration("assume_start_at_saved_home")
@@ -129,9 +141,21 @@ def generate_launch_description() -> LaunchDescription:
     selected_cmd_vel_topic = LaunchConfiguration("selected_cmd_vel_topic")
     safety_gate_cmd_vel_in_topic = LaunchConfiguration("safety_gate_cmd_vel_in_topic")
     safety_enforce_vslam_health = LaunchConfiguration("safety_enforce_vslam_health")
+    safety_require_map_pose_alignment = LaunchConfiguration("safety_require_map_pose_alignment")
+    wheel_odom_frame = LaunchConfiguration("wheel_odom_frame")
+    publish_wheel_odom_tf = LaunchConfiguration("publish_wheel_odom_tf")
     enable_ultrasonic_safety = LaunchConfiguration("enable_ultrasonic_safety")
     enable_ultrasonic_serial_bridge = LaunchConfiguration("enable_ultrasonic_serial_bridge")
+    enable_external_imu = LaunchConfiguration("enable_external_imu")
+    external_imu_port = LaunchConfiguration("external_imu_port")
+    external_imu_baudrate = LaunchConfiguration("external_imu_baudrate")
+    external_imu_frame = LaunchConfiguration("external_imu_frame")
+    external_imu_x = LaunchConfiguration("external_imu_x")
+    external_imu_y = LaunchConfiguration("external_imu_y")
+    external_imu_z = LaunchConfiguration("external_imu_z")
+    external_imu_yaw = LaunchConfiguration("external_imu_yaw")
     enable_rplidar = LaunchConfiguration("enable_rplidar")
+    rplidar_scan_mode = LaunchConfiguration("rplidar_scan_mode")
     ultrasonic_serial_port = LaunchConfiguration("ultrasonic_serial_port")
     rear_ultrasonic_serial_port = LaunchConfiguration("rear_ultrasonic_serial_port")
     enable_nvblox_perception = LaunchConfiguration("enable_nvblox_perception")
@@ -143,6 +167,7 @@ def generate_launch_description() -> LaunchDescription:
     ess_input_layer_height = LaunchConfiguration("ess_input_layer_height")
     depth_obstacle_depth_topic = LaunchConfiguration("depth_obstacle_depth_topic")
     depth_obstacle_camera_info_topic = LaunchConfiguration("depth_obstacle_camera_info_topic")
+    navigation_depth_range_m = LaunchConfiguration("navigation_depth_range_m")
     nav2_activation_delay_s = LaunchConfiguration("nav2_activation_delay_s")
     nvblox_activation_delay_s = LaunchConfiguration("nvblox_activation_delay_s")
     safety_max_reverse_linear_mps = LaunchConfiguration("safety_max_reverse_linear_mps")
@@ -157,8 +182,8 @@ def generate_launch_description() -> LaunchDescription:
             "parent_frame": "base_link",
             "camera_model": "OAK-D-PRO",
             "cam_pos_x": "0.26",
-            "cam_pos_y": "-0.01",
-            "cam_pos_z": "0.45",
+            "cam_pos_y": "0.0",
+            "cam_pos_z": "0.62",
             "cam_roll": "0.0",
             "cam_pitch": "0.0",
             "cam_yaw": "0.0",
@@ -182,11 +207,13 @@ def generate_launch_description() -> LaunchDescription:
         package="rclcpp_components",
         executable="component_container_mt",
         output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_visual_slam, "'.lower() in ['true', '1', 'yes']"])),
         composable_node_descriptions=[],
     )
 
     vslam_left_converter = LoadComposableNodes(
         target_container=visual_slam,
+        condition=IfCondition(PythonExpression(["'", enable_visual_slam, "'.lower() in ['true', '1', 'yes']"])),
         composable_node_descriptions=[
             ComposableNode(
                 package="isaac_ros_image_proc",
@@ -203,6 +230,7 @@ def generate_launch_description() -> LaunchDescription:
 
     vslam_right_converter = LoadComposableNodes(
         target_container=visual_slam,
+        condition=IfCondition(PythonExpression(["'", enable_visual_slam, "'.lower() in ['true', '1', 'yes']"])),
         composable_node_descriptions=[
             ComposableNode(
                 package="isaac_ros_image_proc",
@@ -219,6 +247,7 @@ def generate_launch_description() -> LaunchDescription:
 
     vslam_node = LoadComposableNodes(
         target_container=visual_slam,
+        condition=IfCondition(PythonExpression(["'", enable_visual_slam, "'.lower() in ['true', '1', 'yes']"])),
         composable_node_descriptions=[
             ComposableNode(
                 name="visual_slam_node",
@@ -229,6 +258,7 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "tracking_mode": vslam_tracking_mode,
                         "enable_image_denoising": vslam_enable_image_denoising,
+                        "imu_frame": vslam_imu_frame,
                     },
                 ],
                 remappings=[
@@ -236,7 +266,7 @@ def generate_launch_description() -> LaunchDescription:
                     ("visual_slam/camera_info_0", "/oak/left/camera_info"),
                     ("visual_slam/image_1", "/sn15_vslam/right/image_mono"),
                     ("visual_slam/camera_info_1", "/oak/right/camera_info"),
-                    ("visual_slam/imu", "/oak/imu/data"),
+                    ("visual_slam/imu", vslam_imu_topic),
                 ],
             )
         ],
@@ -247,6 +277,7 @@ def generate_launch_description() -> LaunchDescription:
         executable="sn15_vslam_gate",
         name="sn15_vslam_gate",
         output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_visual_slam, "'.lower() in ['true', '1', 'yes']"])),
         parameters=[
             {
                 "odom_frame": "odom",
@@ -261,7 +292,9 @@ def generate_launch_description() -> LaunchDescription:
                 "health_period_s": 0.1,
                 "tf_republish_period_s": 0.05,
                 "max_tf_republish_age_s": 0.75,
+                "max_publish_rate_hz": vslam_gate_max_publish_rate_hz,
                 "republish_held_odometry": True,
+                "publish_tf": vslam_gate_publish_tf,
                 "motion_command_timeout_s": 0.50,
                 "pure_rotation_linear_epsilon_mps": 0.02,
                 "pure_rotation_angular_min_radps": 0.04,
@@ -471,7 +504,9 @@ def generate_launch_description() -> LaunchDescription:
                     use_nav2,
                     "'.lower() in ['true', '1', 'yes'] and '",
                     enable_static_map_server,
-                    "'.lower() in ['true', '1', 'yes']",
+                    "'.lower() in ['true', '1', 'yes'] and not ('",
+                    enable_amcl_localization,
+                    "'.lower() in ['true', '1', 'yes'])",
                 ]
             )
         ),
@@ -509,20 +544,81 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
+    amcl = Node(
+        package="nav2_amcl",
+        executable="amcl",
+        name="amcl",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_amcl_localization,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[nav2_params],
+        remappings=[
+            ("scan", "/scan"),
+            ("map", "/sn15/static_map"),
+        ],
+    )
+
+    amcl_lifecycle = Node(
+        package="nav2_lifecycle_manager",
+        executable="lifecycle_manager",
+        name="lifecycle_manager_localization",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_static_map_server,
+                    "'.lower() in ['true', '1', 'yes'] and '",
+                    enable_amcl_localization,
+                    "'.lower() in ['true', '1', 'yes']",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "use_sim_time": False,
+                "autostart": True,
+                "node_names": ["map_server", "amcl"],
+            }
+        ],
+    )
+
     map_odom_anchor = Node(
         package="sn15_bringup",
         executable="sn15_map_odom_anchor",
         name="sn15_map_odom_anchor",
         output="screen",
-        condition=IfCondition(PythonExpression(["'", enable_map_odom_anchor, "'.lower() in ['true', '1', 'yes']"])),
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    enable_map_odom_anchor,
+                    "'.lower() in ['true', '1', 'yes'] and not ('",
+                    enable_amcl_localization,
+                    "'.lower() in ['true', '1', 'yes'])",
+                ]
+            )
+        ),
         parameters=[
             {
                 "map_frame": "map",
                 "odom_frame": "odom",
                 "base_frame": "base_link",
                 "initialpose_topic": "/initialpose",
-                "odometry_topic": "/sn15_vslam_gate/odometry",
+                "odometry_topic": map_odom_anchor_odometry_topic,
                 "vslam_health_topic": "/sn15_vslam_gate/health",
+                "require_vslam_health": map_odom_anchor_require_vslam_health,
                 "static_map_topic": "/sn15/static_map",
                 "traversed_path_topic": "/sn15/traversed_path",
                 "static_map_yaml_path": static_map_yaml,
@@ -557,8 +653,8 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "frame_id": "base_link",
                 "topic": "/sn15/robot_footprint_marker",
-                "length_m": 0.60,
-                "width_m": 0.45,
+                "length_m": 0.55,
+                "width_m": 0.42,
                 "center_x_m": 0.0,
                 "center_y_m": 0.0,
                 "publish_period_s": 0.10,
@@ -770,12 +866,12 @@ def generate_launch_description() -> LaunchDescription:
                 "scan_time": 0.0667,
                 "output_frame": "base_link",
                 "camera_x_m": 0.26,
-                "camera_y_m": -0.01,
-                "camera_z_m": 0.45,
+                "camera_y_m": 0.0,
+                "camera_z_m": 0.62,
                 "min_obstacle_height_m": 0.12,
                 "max_obstacle_height_m": 1.20,
                 "range_min_m": 0.12,
-                "range_max_m": 2.0,
+                "range_max_m": navigation_depth_range_m,
                 "angle_min_rad": -0.95,
                 "angle_max_rad": 0.95,
                 "angle_increment_rad": 0.01,
@@ -860,7 +956,8 @@ def generate_launch_description() -> LaunchDescription:
                 "command_timeout_s": 0.25,
                 "command_period_s": 0.10,
                 "exit_on_fault": True,
-                "wheel_base_m": 0.46,
+                "wheel_base_m": wheel_base_m,
+                "wheel_radius_m": wheel_radius_m,
                 "max_wheel_rpm": 100,
                 "min_nonzero_wheel_rpm": 4,
                 "can_transport_backend": "python_can",
@@ -870,6 +967,14 @@ def generate_launch_description() -> LaunchDescription:
                 "can_startup_usb_timeout_ms": 1000,
                 "can_batch_delay_s": 0.001,
                 "can_open_settle_s": 0.05,
+                "enable_wheel_feedback": enable_wheel_feedback,
+                "wheel_feedback_counts_per_revolution": wheel_feedback_counts_per_revolution,
+                "wheel_feedback_period_s": 0.10,
+                "wheel_feedback_left_position_inverted": False,
+                "wheel_feedback_right_position_inverted": True,
+                "wheel_odom_frame": wheel_odom_frame,
+                "wheel_odom_child_frame": "base_link",
+                "publish_wheel_odom_tf": publish_wheel_odom_tf,
             }
         ],
         remappings=[("cmd_vel", "/sn15/safe_cmd_vel")],
@@ -893,7 +998,7 @@ def generate_launch_description() -> LaunchDescription:
                 "watchdog_timeout_s": 0.70,
                 "enforce_vslam_health": safety_enforce_vslam_health,
                 "vslam_health_timeout_s": 1.5,
-                "require_map_pose_alignment": True,
+                "require_map_pose_alignment": safety_require_map_pose_alignment,
                 "map_pose_alignment_timeout_s": 1.5,
                 "reject_unconfirmed_current_pose_startup": True,
                 "directional_depth_safety_enabled": False,
@@ -969,6 +1074,7 @@ def generate_launch_description() -> LaunchDescription:
                 "frame_id": "laser",
                 "inverted": False,
                 "angle_compensate": False,
+                "scan_mode": rplidar_scan_mode,
             }
         ],
     )
@@ -1006,6 +1112,46 @@ def generate_launch_description() -> LaunchDescription:
                 "field_of_view_rad": 0.52,
                 "sensor_names": ["left", "back_left", "middle_back", "back_right", "right"],
             }
+        ],
+    )
+
+    external_imu_tf = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="sn15_external_imu_tf",
+        condition=IfCondition(PythonExpression(["'", enable_external_imu, "'.lower() in ['true', '1', 'yes']"])),
+        arguments=[
+            "--x",
+            external_imu_x,
+            "--y",
+            external_imu_y,
+            "--z",
+            external_imu_z,
+            "--yaw",
+            external_imu_yaw,
+            "--frame-id",
+            "base_link",
+            "--child-frame-id",
+            external_imu_frame,
+        ],
+    )
+
+    external_imu = Node(
+        package="sn15_bringup",
+        executable="sn15_external_imu",
+        name="sn15_external_imu",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_external_imu, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "port": external_imu_port,
+                "baudrate": external_imu_baudrate,
+                "frame_id": external_imu_frame,
+            }
+        ],
+        remappings=[
+            ("data", "/sn15/external_imu/data"),
+            ("state", "/sn15/external_imu/state"),
         ],
     )
 
@@ -1057,8 +1203,8 @@ def generate_launch_description() -> LaunchDescription:
                 "forward_goal_search_step_m": 0.05,
                 "lethal_cost_threshold": 253,
                 "allow_unknown_costmap_goal": False,
-                "footprint_half_length_m": 0.30,
-                "footprint_half_width_m": 0.225,
+                "footprint_half_length_m": 0.275,
+                "footprint_half_width_m": 0.210,
                 "footprint_padding_m": 0.02,
                 "corridor_check_step_m": 0.05,
                 "require_local_costmap_goal_clear": True,
@@ -1159,8 +1305,8 @@ def generate_launch_description() -> LaunchDescription:
                 "reverse_alignment_penalty": 18.0,
                 "heading_error_weight": 4.0,
                 "max_candidate_goals": 24,
-                "footprint_half_length_m": 0.30,
-                "footprint_half_width_m": 0.225,
+                "footprint_half_length_m": 0.275,
+                "footprint_half_width_m": 0.210,
                 "footprint_padding_m": 0.04,
             }
         ],
@@ -1359,6 +1505,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_oak_usb_monitor", default_value="True"),
             DeclareLaunchArgument("arm_token", default_value=""),
             DeclareLaunchArgument("drive_confirm", default_value=""),
+            DeclareLaunchArgument("enable_wheel_feedback", default_value="False"),
+            DeclareLaunchArgument("wheel_feedback_counts_per_revolution", default_value="4096.0"),
             DeclareLaunchArgument("enable_round_trip_mission", default_value="False"),
             DeclareLaunchArgument("mission_confirm", default_value=""),
             DeclareLaunchArgument("enable_exploration_mission", default_value="False"),
@@ -1395,6 +1543,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("vslam_startup_delay_s", default_value="24.0"),
             DeclareLaunchArgument("vslam_tracking_mode", default_value="1"),
             DeclareLaunchArgument("vslam_enable_image_denoising", default_value="False"),
+            DeclareLaunchArgument("enable_visual_slam", default_value="True"),
+            DeclareLaunchArgument("vslam_imu_topic", default_value="/oak/imu/data"),
+            DeclareLaunchArgument("vslam_imu_frame", default_value="oak_imu_frame"),
             DeclareLaunchArgument("enable_mapping_sweep", default_value="False"),
             DeclareLaunchArgument("mapping_sweep_confirm", default_value=""),
             DeclareLaunchArgument("mapping_sweep_leg_distance_m", default_value="0.5"),
@@ -1425,6 +1576,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("ess_input_layer_height", default_value="288"),
             DeclareLaunchArgument("depth_obstacle_depth_topic", default_value="/oak/stereo/image_raw"),
             DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info"),
+            DeclareLaunchArgument("navigation_depth_range_m", default_value="3.0"),
             DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
             DeclareLaunchArgument("nvblox_activation_delay_s", default_value="1.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
@@ -1432,7 +1584,10 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
             DeclareLaunchArgument("enable_navigation_supervisor", default_value="True"),
             DeclareLaunchArgument("enable_static_map_server", default_value="True"),
-            DeclareLaunchArgument("enable_map_odom_anchor", default_value="True"),
+            DeclareLaunchArgument("enable_amcl_localization", default_value="True"),
+            DeclareLaunchArgument("enable_map_odom_anchor", default_value="False"),
+            DeclareLaunchArgument("map_odom_anchor_odometry_topic", default_value="/sn15_vslam_gate/odometry"),
+            DeclareLaunchArgument("map_odom_anchor_require_vslam_health", default_value="True"),
             DeclareLaunchArgument("assume_start_at_saved_home", default_value="True"),
             DeclareLaunchArgument("startup_pose_source", default_value="saved_home"),
             DeclareLaunchArgument("enable_robot_footprint_marker", default_value="True"),
@@ -1442,7 +1597,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "sn15_fresh_nav_map.map_odom_anchor.json",
+                        "map_56.map_odom_anchor.json",
                     ]
                 ),
             ),
@@ -1452,7 +1607,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "sn15_fresh_nav_map.yaml",
+                        "map_56.yaml",
                     ]
                 ),
             ),
@@ -1464,7 +1619,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "sn15_fresh_nav_map.home.json",
+                        "map_56.home.json",
                     ]
                 ),
             ),
@@ -1474,7 +1629,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "sn15_fresh_nav_map.current_pose.json",
+                        "map_56.current_pose.json",
                     ]
                 ),
             ),
@@ -1484,7 +1639,7 @@ def generate_launch_description() -> LaunchDescription:
                     [
                         EnvironmentVariable("SN15_REPO_ROOT", default_value=repo_root),
                         "maps",
-                        "sn15_fresh_nav_map.traversed_path.jsonl",
+                        "map_56.traversed_path.jsonl",
                     ]
                 ),
             ),
@@ -1498,9 +1653,25 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("selected_cmd_vel_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True"),
+            DeclareLaunchArgument("safety_require_map_pose_alignment", default_value="False"),
+            DeclareLaunchArgument("wheel_base_m", default_value="0.46"),
+            DeclareLaunchArgument("wheel_radius_m", default_value="0.0508"),
+            DeclareLaunchArgument("vslam_gate_publish_tf", default_value="True"),
+            DeclareLaunchArgument("vslam_gate_max_publish_rate_hz", default_value="20.0"),
+            DeclareLaunchArgument("wheel_odom_frame", default_value="odom"),
+            DeclareLaunchArgument("publish_wheel_odom_tf", default_value="False"),
             DeclareLaunchArgument("enable_ultrasonic_safety", default_value="True"),
             DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="True"),
+            DeclareLaunchArgument("enable_external_imu", default_value="False"),
+            DeclareLaunchArgument("external_imu_port", default_value="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"),
+            DeclareLaunchArgument("external_imu_baudrate", default_value="115200"),
+            DeclareLaunchArgument("external_imu_frame", default_value="external_imu_link"),
+            DeclareLaunchArgument("external_imu_x", default_value="0.0"),
+            DeclareLaunchArgument("external_imu_y", default_value="0.0"),
+            DeclareLaunchArgument("external_imu_z", default_value="0.20"),
+            DeclareLaunchArgument("external_imu_yaw", default_value="0.0"),
             DeclareLaunchArgument("enable_rplidar", default_value="True"),
+            DeclareLaunchArgument("rplidar_scan_mode", default_value=""),
             DeclareLaunchArgument(
                 "ultrasonic_serial_port",
                 default_value="/dev/serial/by-id/usb-Waveshare_RP2040_Zero_E6635C469F6E1628-if00",
@@ -1520,6 +1691,8 @@ def generate_launch_description() -> LaunchDescription:
             rplidar,
             front_ultrasonic_serial_bridge,
             rear_ultrasonic_serial_bridge,
+            external_imu_tf,
+            external_imu,
             cmd_vel_mux,
             safety_gate,
             drive_bridge,
@@ -1531,7 +1704,7 @@ def generate_launch_description() -> LaunchDescription:
                     TimerAction(
                         period=oak_startup_delay_s,
                         actions=[
-                            LogInfo(msg="SN15 OAK-D startup window complete; starting Isaac ROS VSLAM and VSLAM gate"),
+                            LogInfo(msg="SN15 OAK-D startup window complete; starting Isaac ROS VSLAM and VSLAM gate when enabled"),
                             visual_slam,
                             TimerAction(period=1.0, actions=[vslam_left_converter]),
                             TimerAction(period=7.0, actions=[vslam_right_converter]),
@@ -1542,7 +1715,7 @@ def generate_launch_description() -> LaunchDescription:
                                 actions=[
                                     LogInfo(
                                         msg=(
-                                            "SN15 VSLAM startup window complete; safety gate is already running; "
+                                            "SN15 odometry startup window complete; safety gate is already running; "
                                             "starting OAK hardware depth, optional GPU stereo diagnostics, "
                                             "Nav2, mission, recorder, and RViz"
                                         )
@@ -1559,6 +1732,8 @@ def generate_launch_description() -> LaunchDescription:
                                     static_map_server,
                                     static_map_lifecycle,
                                     static_map_active_guard,
+                                    amcl,
+                                    amcl_lifecycle,
                                     map_odom_anchor,
                                     robot_footprint_marker,
                                     learned_freespace_scan,

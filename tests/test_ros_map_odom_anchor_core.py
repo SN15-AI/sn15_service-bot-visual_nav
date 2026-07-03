@@ -73,3 +73,13 @@ class MapOdomAnchorCoreTests(TestCase):
         self.assertIn("def _on_reset_to_saved_home", source)
         self.assertIn("map_to_odom_from_pose_estimate(home_map_base, self._latest_odom_base)", source)
         self.assertIn('_reset_traversed_path_segment("reset_to_saved_home"', source)
+
+    def test_map_anchor_can_run_without_vslam_health_for_wheel_odom(self) -> None:
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "ros2_ws/src/sn15_bringup/sn15_bringup/map_odom_anchor.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('self.declare_parameter("require_vslam_health", True)', source)
+        self.assertIn("self._require_vslam_health", source)
+        self.assertIn("if self._require_vslam_health and not self._vslam_ready", source)

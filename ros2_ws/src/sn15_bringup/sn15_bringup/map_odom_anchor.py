@@ -61,6 +61,7 @@ class MapOdomAnchor(Node):
         self.declare_parameter("initialpose_topic", "/initialpose")
         self.declare_parameter("odometry_topic", "/sn15_vslam_gate/odometry")
         self.declare_parameter("vslam_health_topic", "/sn15_vslam_gate/health")
+        self.declare_parameter("require_vslam_health", True)
         self.declare_parameter("static_map_topic", "/sn15/static_map")
         self.declare_parameter("state_topic", "~/state")
         self.declare_parameter("traversed_path_topic", "/sn15/traversed_path")
@@ -111,6 +112,7 @@ class MapOdomAnchor(Node):
         self._reject_nonfree_initialpose = bool(self.get_parameter("reject_initialpose_in_nonfree_map_cell").value)
         self._occupied_cell_threshold = int(self.get_parameter("occupied_cell_threshold").value)
         self._saved_home_defines_odom_origin = bool(self.get_parameter("saved_home_defines_odom_origin").value)
+        self._require_vslam_health = bool(self.get_parameter("require_vslam_health").value)
         self._static_map: OccupancyGrid | None = None
         self._latest_odom_base: Pose2D | None = None
         self._persisted_map_base_source: str | None = None
@@ -119,8 +121,8 @@ class MapOdomAnchor(Node):
         self._traversed_path_poses: list[PoseStamped] = []
         self._traversed_path_segment = 0
         self._last_current_pose_persist_s = 0.0
-        self._vslam_ready = False
-        self._vslam_reason = "no VSLAM health received"
+        self._vslam_ready = not self._require_vslam_health
+        self._vslam_reason = "VSLAM health check disabled" if not self._require_vslam_health else "no VSLAM health received"
         self._odom_reseed_count = 0
         self._localization_fault_count = 0
         self._localization_fault_reason: str | None = None
@@ -192,13 +194,17 @@ class MapOdomAnchor(Node):
         if self._localization_fault_reason is not None:
             self._publish()
             return
-        if not self._vslam_ready:
+        if self._require_vslam_health and not self._vslam_ready:
             self._publish()
             return
         self._persist_current_pose()
         self._maybe_append_traversed_path()
 
     def _on_vslam_health(self, msg: String) -> None:
+        if not self._require_vslam_health:
+            self._vslam_ready = True
+            self._vslam_reason = "VSLAM health check disabled"
+            return
         try:
             payload = json.loads(msg.data)
         except json.JSONDecodeError:

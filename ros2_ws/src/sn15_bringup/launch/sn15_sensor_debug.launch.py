@@ -97,7 +97,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("laser_x", default_value="0.34"),
             DeclareLaunchArgument("laser_y", default_value="0.0"),
             DeclareLaunchArgument("laser_z", default_value="0.18"),
-            DeclareLaunchArgument("laser_yaw", default_value="3.19"),
+            DeclareLaunchArgument("laser_yaw", default_value="3.52"),
             _static_tf("sn15_laser_tf", laser_x, laser_y, laser_z, laser_yaw, "laser"),
             _static_tf("sn15_front_left_ultrasonic_tf", "0.32", "0.18", "0.18", "0.35", "sn15_ultrasonic_front_left"),
             _static_tf("sn15_front_center_ultrasonic_tf", "0.34", "0.0", "0.18", "0.0", "sn15_ultrasonic_front_center"),

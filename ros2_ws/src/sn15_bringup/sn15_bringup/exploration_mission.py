@@ -127,8 +127,8 @@ class ExplorationMissionNode(Node):
         self.declare_parameter("reverse_alignment_penalty", 18.0)
         self.declare_parameter("heading_error_weight", 4.0)
         self.declare_parameter("max_candidate_goals", 24)
-        self.declare_parameter("footprint_half_length_m", 0.30)
-        self.declare_parameter("footprint_half_width_m", 0.225)
+        self.declare_parameter("footprint_half_length_m", 0.275)
+        self.declare_parameter("footprint_half_width_m", 0.210)
         self.declare_parameter("footprint_padding_m", 0.04)
 
     def _exploration_config(self) -> ExplorationConfig:

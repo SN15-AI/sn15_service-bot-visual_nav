@@ -34,8 +34,8 @@ class Costmap2D:
 
 @dataclass(frozen=True)
 class RectangularFootprint:
-    half_length_m: float = 0.30
-    half_width_m: float = 0.225
+    half_length_m: float = 0.275
+    half_width_m: float = 0.210
     padding_m: float = 0.0
 
     def validate(self) -> None:
@@ -107,8 +107,8 @@ class RoundTripMissionConfig:
     forward_goal_search_step_m: float = 0.05
     lethal_cost_threshold: int = 253
     allow_unknown_costmap_goal: bool = False
-    footprint_half_length_m: float = 0.30
-    footprint_half_width_m: float = 0.225
+    footprint_half_length_m: float = 0.275
+    footprint_half_width_m: float = 0.210
     footprint_padding_m: float = 0.02
     corridor_check_step_m: float = 0.05
 

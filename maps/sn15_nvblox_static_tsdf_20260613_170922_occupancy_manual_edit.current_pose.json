@@ -2,19 +2,19 @@
   "format": "sn15_static_map_home_pose_v1",
   "frame_id": "map",
   "label": "current",
-  "map_yaml": "vijayawada_office_keepout_mask.yaml",
+  "map_yaml": "/home/sn15/code/chinna/sn15-chinna/maps/sn15_nvblox_static_tsdf_20260613_170922_occupancy_manual_edit.yaml",
   "odom_base_at_update": {
-    "x_m": 3.774409055709839,
-    "y_m": 3.7729246616363525,
-    "yaw_rad": 3.1254621502096684
+    "x_m": 0.43517255783081055,
+    "y_m": 2.8661983013153076,
+    "yaw_rad": -0.5296568242230881
   },
   "pose": {
-    "x_m": 3.774409055709839,
-    "y_m": 3.7729246616363525,
-    "yaw_deg": 179.07579023489737,
-    "yaw_rad": 3.1254621502096684
+    "x_m": 2.0493082401872034,
+    "y_m": 1.1572099326356384,
+    "yaw_deg": 162.9790833804244,
+    "yaw_rad": 2.8445216168707756
   },
   "source": "sn15_map_odom_anchor_current_pose",
-  "updated_at": "2026-06-13T19:05:09+05:30",
-  "wall_time_s": 1781357709.233145
+  "updated_at": "2026-06-23T14:12:47+05:30",
+  "wall_time_s": 1782204167.483744
 }

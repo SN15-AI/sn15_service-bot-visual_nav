@@ -2,17 +2,21 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import json
+from math import cos, sin
 import os
 import sys
 from time import monotonic
 
 import rclpy
+from geometry_msgs.msg import TransformStamped
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
+from tf2_ros import TransformBroadcaster
 
-from sn15_bringup.drive_bridge_core import DriveBridgeConfig, DriveBridgeRuntime
+from sn15_bringup.drive_bridge_core import DriveBridgeConfig, DriveBridgeRuntime, WheelOdometryIntegrator
 
 
 class DriveBridgeNode(Node):
@@ -25,12 +29,23 @@ class DriveBridgeNode(Node):
         self._last_input_s = monotonic()
         self._last_sent_cmd: tuple[float, float] | None = None
         self._shutdown_requested = False
+        self._wheel_odom = self._make_wheel_odom_integrator()
+        self._tf_broadcaster = TransformBroadcaster(self)
         self.state_pub = self.create_publisher(String, "~/state", 10)
+        self.wheel_feedback_pub = self.create_publisher(String, "~/wheel_feedback", 10)
+        self.wheel_odom_pub = self.create_publisher(Odometry, "wheel_odom", 20)
         self.cmd_sub = self.create_subscription(Twist, "cmd_vel", self._on_cmd_vel, 10)
         self.unlock_wheels_srv = self.create_service(Trigger, "~/unlock_wheels", self._on_unlock_wheels)
         self.lock_wheels_srv = self.create_service(Trigger, "~/lock_wheels", self._on_lock_wheels)
+        self.reset_wheel_odom_srv = self.create_service(Trigger, "~/reset_wheel_odom", self._on_reset_wheel_odom)
         self.command_timer = self.create_timer(float(self.get_parameter("command_period_s").value), self._on_command_timer)
         self.watchdog_timer = self.create_timer(float(self.get_parameter("watchdog_period_s").value), self._on_watchdog)
+        self.wheel_feedback_timer = None
+        if bool(self.get_parameter("enable_wheel_feedback").value):
+            self.wheel_feedback_timer = self.create_timer(
+                float(self.get_parameter("wheel_feedback_period_s").value),
+                self._on_wheel_feedback_timer,
+            )
         self.get_logger().info(f"SN15 drive bridge started with backend={self.runtime.backend_name}")
 
     def _declare_parameters(self) -> None:
@@ -64,6 +79,14 @@ class DriveBridgeNode(Node):
         self.declare_parameter("can_batch_delay_s", 0.001)
         self.declare_parameter("can_open_settle_s", 0.05)
         self.declare_parameter("can_stop_channel_on_close", False)
+        self.declare_parameter("enable_wheel_feedback", False)
+        self.declare_parameter("wheel_feedback_period_s", 0.10)
+        self.declare_parameter("wheel_feedback_counts_per_revolution", 4096.0)
+        self.declare_parameter("wheel_feedback_left_position_inverted", False)
+        self.declare_parameter("wheel_feedback_right_position_inverted", True)
+        self.declare_parameter("wheel_odom_frame", "wheel_odom")
+        self.declare_parameter("wheel_odom_child_frame", "base_link")
+        self.declare_parameter("publish_wheel_odom_tf", False)
 
     def _read_config(self) -> DriveBridgeConfig:
         return DriveBridgeConfig(
@@ -125,6 +148,63 @@ class DriveBridgeNode(Node):
             self._publish_result("watchdog", result)
             self._handle_result(result)
 
+    def _on_wheel_feedback_timer(self) -> None:
+        try:
+            feedback = self.runtime.poll_wheel_feedback()
+        except Exception as exc:
+            self.get_logger().warning(f"wheel feedback poll failed: {exc}")
+            return
+        if feedback is None:
+            self.wheel_feedback_pub.publish(String(data=json.dumps({"ready": False, "reason": "no wheel feedback"})))
+            return
+        now = self.get_clock().now()
+        stamp_s = now.nanoseconds / 1_000_000_000.0
+        sample = self._wheel_odom.update(feedback, stamp_s)
+        payload = {
+            "ready": True,
+            "left_position_counts": feedback.left_position_counts,
+            "right_position_counts": feedback.right_position_counts,
+            "statusword": feedback.statusword,
+        }
+        if sample is not None:
+            payload["odom"] = asdict(sample)
+            self._publish_wheel_odom(sample, now.to_msg())
+        self.wheel_feedback_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
+
+    def _publish_wheel_odom(self, sample, stamp) -> None:
+        frame_id = str(self.get_parameter("wheel_odom_frame").value)
+        child_frame_id = str(self.get_parameter("wheel_odom_child_frame").value)
+        quat = _yaw_to_quaternion(sample.yaw_rad)
+        msg = Odometry()
+        msg.header.stamp = stamp
+        msg.header.frame_id = frame_id
+        msg.child_frame_id = child_frame_id
+        msg.pose.pose.position.x = sample.x_m
+        msg.pose.pose.position.y = sample.y_m
+        msg.pose.pose.orientation.x = quat[0]
+        msg.pose.pose.orientation.y = quat[1]
+        msg.pose.pose.orientation.z = quat[2]
+        msg.pose.pose.orientation.w = quat[3]
+        msg.twist.twist.linear.x = sample.linear_mps
+        msg.twist.twist.angular.z = sample.angular_radps
+        msg.pose.covariance[0] = 0.05
+        msg.pose.covariance[7] = 0.05
+        msg.pose.covariance[35] = 0.10
+        msg.twist.covariance[0] = 0.02
+        msg.twist.covariance[35] = 0.05
+        self.wheel_odom_pub.publish(msg)
+        if bool(self.get_parameter("publish_wheel_odom_tf").value):
+            transform = TransformStamped()
+            transform.header = msg.header
+            transform.child_frame_id = child_frame_id
+            transform.transform.translation.x = sample.x_m
+            transform.transform.translation.y = sample.y_m
+            transform.transform.rotation.x = quat[0]
+            transform.transform.rotation.y = quat[1]
+            transform.transform.rotation.z = quat[2]
+            transform.transform.rotation.w = quat[3]
+            self._tf_broadcaster.sendTransform(transform)
+
     def _handle_result(self, result) -> None:
         if result.accepted:
             return
@@ -149,6 +229,14 @@ class DriveBridgeNode(Node):
         self._handle_result(result)
         return response
 
+    def _on_reset_wheel_odom(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        del request
+        self._wheel_odom.reset()
+        response.success = True
+        response.message = "wheel odom reset; next wheel feedback sample will become the new odom origin"
+        self.get_logger().info(response.message)
+        return response
+
     def _on_lock_wheels(self, request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
         del request
         self._latest_cmd = (0.0, 0.0)
@@ -164,6 +252,15 @@ class DriveBridgeNode(Node):
     def _publish_result(self, event: str, result) -> None:
         payload = {"event": event, "result": asdict(result)}
         self.state_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
+
+    def _make_wheel_odom_integrator(self) -> WheelOdometryIntegrator:
+        return WheelOdometryIntegrator(
+            counts_per_revolution=float(self.get_parameter("wheel_feedback_counts_per_revolution").value),
+            wheel_radius_m=float(self.get_parameter("wheel_radius_m").value),
+            wheel_base_m=float(self.get_parameter("wheel_base_m").value),
+            left_position_inverted=bool(self.get_parameter("wheel_feedback_left_position_inverted").value),
+            right_position_inverted=bool(self.get_parameter("wheel_feedback_right_position_inverted").value),
+        )
 
     def destroy_node(self) -> bool:
         try:
@@ -195,3 +292,8 @@ def main(args: list[str] | None = None) -> None:
             rclpy.shutdown()
         if signal_shutdown and real_drive:
             os._exit(0)
+
+
+def _yaw_to_quaternion(yaw_rad: float) -> tuple[float, float, float, float]:
+    half = yaw_rad / 2.0
+    return (0.0, 0.0, sin(half), cos(half))

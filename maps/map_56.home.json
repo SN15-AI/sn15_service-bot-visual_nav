@@ -1,0 +1,14 @@
+{
+  "format": "sn15_static_map_home_pose_v1",
+  "frame_id": "map",
+  "label": "home",
+  "map_yaml": "/home/sn15/code/chinna/sn15-chinna/maps/map_56.yaml",
+  "pose": {
+    "x_m": 0.001133789774030447,
+    "y_m": 0.021081389859318733,
+    "yaw_deg": -0.3246423340641292,
+    "yaw_rad": -0.005666077620778399
+  },
+  "source": "sn15_map_odom_anchor_save_current_pose_as_home",
+  "updated_at": "2026-07-03T13:24:07+05:30"
+}

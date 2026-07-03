@@ -27,6 +27,7 @@ class VslamOdometryGate(Node):
         self._last_payload: dict[str, object] = {}
         self._last_health_publish_s = 0.0
         self._last_trusted_odom: Odometry | None = None
+        self._last_output_publish_wall_s: float | None = None
         self._latest_cmd: Twist | None = None
         self._latest_cmd_wall_s: float | None = None
         self._pure_rotation_anchor_xy: tuple[float, float] | None = None
@@ -66,6 +67,7 @@ class VslamOdometryGate(Node):
         self.declare_parameter("health_period_s", 0.5)
         self.declare_parameter("tf_republish_period_s", 0.05)
         self.declare_parameter("max_tf_republish_age_s", 0.75)
+        self.declare_parameter("max_publish_rate_hz", 0.0)
         self.declare_parameter("republish_held_odometry", True)
         self.declare_parameter("publish_tf", True)
         self.declare_parameter("motion_command_timeout_s", 0.50)
@@ -180,12 +182,28 @@ class VslamOdometryGate(Node):
         restamp: bool,
         publish_odometry: bool = True,
     ) -> None:
+        if not self._output_rate_allows_publish():
+            return
         if restamp:
             msg.header.stamp = self.get_clock().now().to_msg()
         if publish_odometry:
             self._odom_pub.publish(msg)
         if bool(self.get_parameter("publish_tf").value):
             self._tf_broadcaster.sendTransform(_odom_to_transform(msg))
+
+    def _output_rate_allows_publish(self) -> bool:
+        max_rate_hz = float(self.get_parameter("max_publish_rate_hz").value)
+        if max_rate_hz <= 0.0:
+            return True
+        now_s = monotonic()
+        if self._last_output_publish_wall_s is None:
+            self._last_output_publish_wall_s = now_s
+            return True
+        min_period_s = 1.0 / max_rate_hz
+        if now_s - self._last_output_publish_wall_s < min_period_s:
+            return False
+        self._last_output_publish_wall_s = now_s
+        return True
 
     def _last_trusted_odom_is_fresh(self) -> bool:
         if self.state.last_valid_wall_s is None:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import pi
+from math import cos, pi, sin
 from time import monotonic, sleep
 from typing import Any
 
@@ -98,6 +98,24 @@ class CanFrame:
     data: bytes
 
 
+@dataclass(frozen=True)
+class WheelFeedback:
+    left_position_counts: int
+    right_position_counts: int
+    statusword: int | None = None
+
+
+@dataclass(frozen=True)
+class WheelOdometrySample:
+    x_m: float
+    y_m: float
+    yaw_rad: float
+    linear_mps: float
+    angular_radps: float
+    left_delta_m: float
+    right_delta_m: float
+
+
 class CanalystTransport:
     def __init__(self, config: DriveBridgeConfig) -> None:
         self.config = config
@@ -130,6 +148,17 @@ class CanalystTransport:
         data = tuple(frame.data) + (0,) * (8 - len(frame.data))
         msg = self._message_factory(can_id=frame.can_id, remote=False, extended=False, data_len=len(frame.data), data=data)
         self._device.send(self.config.can_channel, [msg] * repeats)
+
+    def receive_frames(self, limit: int = 20) -> list[CanFrame]:
+        if not self.opened or self._device is None:
+            raise RuntimeError("CANalyst transport is not open")
+        frames: list[CanFrame] = []
+        for message in self._device.receive(self.config.can_channel):
+            if len(frames) >= limit:
+                break
+            data_len = int(getattr(message, "data_len", 8))
+            frames.append(CanFrame(int(message.can_id), bytes(message.data[:data_len])))
+        return frames
 
     def close(self) -> None:
         if self.opened and self._device is not None and self.config.can_stop_channel_on_close:
@@ -177,6 +206,17 @@ class PythonCanalystTransport:
             self._bus.send(msg, timeout=timeout_s)
             if self.config.can_batch_delay_s > 0:
                 sleep(self.config.can_batch_delay_s)
+
+    def receive_frames(self, limit: int = 20) -> list[CanFrame]:
+        if not self.opened or self._bus is None:
+            raise RuntimeError("python-can CANalyst transport is not open")
+        frames: list[CanFrame] = []
+        for _ in range(limit):
+            message = self._bus.recv(timeout=0.0)
+            if message is None:
+                break
+            frames.append(CanFrame(int(message.arbitration_id), bytes(message.data)))
+        return frames
 
     def close(self) -> None:
         if self._bus is not None:
@@ -278,10 +318,34 @@ class DriveBridgeRuntime:
             if self._zero_command_sent:
                 return self._result(True, "watchdog zero hold", 0.0, 0.0)
             return self._stop_or_fault("no command received")
+        if self._zero_command_sent:
+            return self._result(True, "watchdog zero hold", 0.0, 0.0)
         elapsed_s = monotonic() - self._last_command_s
         if elapsed_s > self.config.watchdog_timeout_s:
             return self._stop_or_fault(f"watchdog timeout: {elapsed_s:.3f}s")
         return self._result(True, "watchdog ok", 0.0, 0.0)
+
+    def poll_wheel_feedback(self) -> WheelFeedback | None:
+        if not self.config.real_drive:
+            return None
+        self._ensure_transport_open()
+        for frame in _wheel_feedback_query_frames(self.config.motor_can_id):
+            self._send_frame_with_retries(frame, repeats=1)
+            if self.config.can_batch_delay_s > 0:
+                sleep(self.config.can_batch_delay_s)
+        sleep(0.002)
+        return _wheel_feedback_from_frames(
+            self.receive_frames(limit=30),
+            motor_can_id=self.config.motor_can_id,
+        )
+
+    def receive_frames(self, limit: int = 20) -> list[CanFrame]:
+        if not self.config.real_drive:
+            return []
+        self._ensure_transport_open()
+        if self.transport is None or not hasattr(self.transport, "receive_frames"):
+            return []
+        return list(self.transport.receive_frames(limit=limit))
 
     def estop(self, reason: str) -> CommandResult:
         self._estopped = True
@@ -465,6 +529,47 @@ def _velocity_frame(can_id: int, left_rpm: int, right_rpm: int) -> CanFrame:
     return CanFrame(can_id, payload)
 
 
+def _wheel_feedback_query_frames(can_id: int) -> tuple[CanFrame, ...]:
+    return (
+        CanFrame(can_id, bytes((0x40, 0x41, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00))),
+        CanFrame(can_id, bytes((0x43, 0x64, 0x60, 0x01, 0x00, 0x00, 0x00, 0x00))),
+        CanFrame(can_id, bytes((0x43, 0x64, 0x60, 0x02, 0x00, 0x00, 0x00, 0x00))),
+    )
+
+
+def _wheel_feedback_from_frames(frames: list[CanFrame], *, motor_can_id: int) -> WheelFeedback | None:
+    expected_response_id = _sdo_response_id(motor_can_id)
+    statusword: int | None = None
+    left_position_counts: int | None = None
+    right_position_counts: int | None = None
+    for frame in frames:
+        if frame.can_id != expected_response_id or len(frame.data) < 4:
+            continue
+        index = int(frame.data[1]) | (int(frame.data[2]) << 8)
+        subindex = int(frame.data[3])
+        if index == 0x6041 and len(frame.data) >= 6:
+            statusword = int.from_bytes(frame.data[4:6], byteorder="little", signed=False)
+        elif index == 0x6064 and len(frame.data) >= 8:
+            value = int.from_bytes(frame.data[4:8], byteorder="little", signed=True)
+            if subindex == 1:
+                left_position_counts = value
+            elif subindex == 2:
+                right_position_counts = value
+    if left_position_counts is None or right_position_counts is None:
+        return None
+    return WheelFeedback(
+        left_position_counts=left_position_counts,
+        right_position_counts=right_position_counts,
+        statusword=statusword,
+    )
+
+
+def _sdo_response_id(motor_can_id: int) -> int:
+    if 0x600 <= motor_can_id <= 0x67F:
+        return 0x580 + (motor_can_id - 0x600)
+    return motor_can_id - 0x80
+
+
 def _disable_frame(can_id: int) -> CanFrame:
     return CanFrame(can_id, bytes((0x2B, 0x40, 0x60, 0x00, 0x06, 0x00, 0x00, 0x00)))
 
@@ -502,3 +607,84 @@ def _clamp(value: float, lower: float, upper: float) -> float:
 
 def _clamp_int(value: int, lower: int, upper: int) -> int:
     return max(lower, min(upper, value))
+
+
+class WheelOdometryIntegrator:
+    def __init__(
+        self,
+        *,
+        counts_per_revolution: float,
+        wheel_radius_m: float,
+        wheel_base_m: float,
+        left_position_inverted: bool = False,
+        right_position_inverted: bool = True,
+    ) -> None:
+        if counts_per_revolution <= 0.0:
+            raise ValueError("counts_per_revolution must be positive")
+        if wheel_radius_m <= 0.0:
+            raise ValueError("wheel_radius_m must be positive")
+        if wheel_base_m <= 0.0:
+            raise ValueError("wheel_base_m must be positive")
+        self.counts_per_revolution = counts_per_revolution
+        self.wheel_radius_m = wheel_radius_m
+        self.wheel_base_m = wheel_base_m
+        self.left_position_inverted = left_position_inverted
+        self.right_position_inverted = right_position_inverted
+        self.x_m = 0.0
+        self.y_m = 0.0
+        self.yaw_rad = 0.0
+        self._last_left_counts: int | None = None
+        self._last_right_counts: int | None = None
+        self._last_stamp_s: float | None = None
+
+    def reset(self) -> None:
+        self.x_m = 0.0
+        self.y_m = 0.0
+        self.yaw_rad = 0.0
+        self._last_left_counts = None
+        self._last_right_counts = None
+        self._last_stamp_s = None
+
+    def update(self, feedback: WheelFeedback, stamp_s: float) -> WheelOdometrySample | None:
+        left_counts = -feedback.left_position_counts if self.left_position_inverted else feedback.left_position_counts
+        right_counts = -feedback.right_position_counts if self.right_position_inverted else feedback.right_position_counts
+        if self._last_left_counts is None or self._last_right_counts is None or self._last_stamp_s is None:
+            self._last_left_counts = left_counts
+            self._last_right_counts = right_counts
+            self._last_stamp_s = stamp_s
+            return None
+        dt_s = stamp_s - self._last_stamp_s
+        if dt_s <= 0.0:
+            return None
+        left_delta_counts = left_counts - self._last_left_counts
+        right_delta_counts = right_counts - self._last_right_counts
+        self._last_left_counts = left_counts
+        self._last_right_counts = right_counts
+        self._last_stamp_s = stamp_s
+
+        meters_per_count = (2.0 * pi * self.wheel_radius_m) / self.counts_per_revolution
+        left_delta_m = left_delta_counts * meters_per_count
+        right_delta_m = right_delta_counts * meters_per_count
+        distance_m = (left_delta_m + right_delta_m) / 2.0
+        yaw_delta_rad = (right_delta_m - left_delta_m) / self.wheel_base_m
+        mid_yaw = self.yaw_rad + yaw_delta_rad / 2.0
+        self.x_m += distance_m * cos(mid_yaw)
+        self.y_m += distance_m * sin(mid_yaw)
+        self.yaw_rad = _normalize_angle(self.yaw_rad + yaw_delta_rad)
+        return WheelOdometrySample(
+            x_m=self.x_m,
+            y_m=self.y_m,
+            yaw_rad=self.yaw_rad,
+            linear_mps=distance_m / dt_s,
+            angular_radps=yaw_delta_rad / dt_s,
+            left_delta_m=left_delta_m,
+            right_delta_m=right_delta_m,
+        )
+
+
+def _normalize_angle(angle_rad: float) -> float:
+    while angle_rad > pi:
+        angle_rad -= 2.0 * pi
+    while angle_rad < -pi:
+        angle_rad += 2.0 * pi
+    return angle_rad

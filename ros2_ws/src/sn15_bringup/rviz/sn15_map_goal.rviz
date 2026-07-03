@@ -1,6 +1,8 @@
 Panels:
   - Class: sn15_rviz_plugins/Safety Panel
     Name: SN15 Operations
+  - Class: nav2_rviz_plugins/Navigation 2
+    Name: Navigation 2
   - Class: rviz_common/Displays
     Name: Displays
     Property Tree Widget:
@@ -25,7 +27,7 @@ Visualization Manager:
         Value: Lines
       Name: Grid
       Plane: XY
-      Plane Cell Count: 10
+      Plane Cell Count: 30
       Reference Frame: map
       Value: true
     - Class: rviz_default_plugins/TF
@@ -202,13 +204,7 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /initialpose
-    - Class: rviz_default_plugins/SetGoal
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /goal_pose
+    - Class: nav2_rviz_plugins/GoalTool
   Transformation:
     Current:
       Class: rviz_default_plugins/TF

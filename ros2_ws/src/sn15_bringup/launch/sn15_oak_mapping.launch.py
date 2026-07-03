@@ -35,6 +35,25 @@ def generate_launch_description() -> LaunchDescription:
     depth_obstacle_depth_topic = LaunchConfiguration("depth_obstacle_depth_topic")
     depth_obstacle_camera_info_topic = LaunchConfiguration("depth_obstacle_camera_info_topic")
     enable_oak_usb_monitor = LaunchConfiguration("enable_oak_usb_monitor")
+    enable_rplidar = LaunchConfiguration("enable_rplidar")
+    enable_depth_mapping_scan = LaunchConfiguration("enable_depth_mapping_scan")
+    mapping_range_m = LaunchConfiguration("mapping_range_m")
+    depth_mapping_range_m = LaunchConfiguration("depth_mapping_range_m")
+    laser_x = LaunchConfiguration("laser_x")
+    laser_y = LaunchConfiguration("laser_y")
+    laser_z = LaunchConfiguration("laser_z")
+    laser_yaw = LaunchConfiguration("laser_yaw")
+    vslam_gate_publish_tf = LaunchConfiguration("vslam_gate_publish_tf")
+    enable_external_imu = LaunchConfiguration("enable_external_imu")
+    external_imu_port = LaunchConfiguration("external_imu_port")
+    external_imu_baudrate = LaunchConfiguration("external_imu_baudrate")
+    external_imu_frame = LaunchConfiguration("external_imu_frame")
+    external_imu_x = LaunchConfiguration("external_imu_x")
+    external_imu_y = LaunchConfiguration("external_imu_y")
+    external_imu_z = LaunchConfiguration("external_imu_z")
+    external_imu_yaw = LaunchConfiguration("external_imu_yaw")
+    vslam_imu_topic = LaunchConfiguration("vslam_imu_topic")
+    vslam_imu_frame = LaunchConfiguration("vslam_imu_frame")
 
     fastdds_no_shm_profile = PathJoinSubstitution([FindPackageShare("sn15_bringup"), "config", "fastdds_no_shm.xml"])
 
@@ -48,8 +67,8 @@ def generate_launch_description() -> LaunchDescription:
             "parent_frame": "base_link",
             "camera_model": "OAK-D-PRO",
             "cam_pos_x": "0.26",
-            "cam_pos_y": "-0.01",
-            "cam_pos_z": "0.45",
+            "cam_pos_y": "0.0",
+            "cam_pos_z": "0.62",
             "cam_roll": "0.0",
             "cam_pitch": "0.0",
             "cam_yaw": "0.0",
@@ -103,6 +122,7 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "tracking_mode": vslam_tracking_mode,
                         "enable_image_denoising": vslam_enable_image_denoising,
+                        "imu_frame": vslam_imu_frame,
                     },
                 ],
                 remappings=[
@@ -110,7 +130,7 @@ def generate_launch_description() -> LaunchDescription:
                     ("visual_slam/camera_info_0", "/oak/left/camera_info"),
                     ("visual_slam/image_1", "/sn15_vslam/right/image_mono"),
                     ("visual_slam/camera_info_1", "/oak/right/camera_info"),
-                    ("visual_slam/imu", "/oak/imu/data"),
+                    ("visual_slam/imu", vslam_imu_topic),
                 ],
             )
         ],
@@ -131,16 +151,22 @@ def generate_launch_description() -> LaunchDescription:
                 "max_valid_linear_speed_mps": 0.75,
                 "max_valid_angular_speed_radps": 1.5,
                 "max_valid_position_jump_m": 0.35,
-                "allow_automatic_reseed": False,
+                "allow_automatic_reseed": True,
                 "health_period_s": 0.1,
                 "tf_republish_period_s": 0.05,
                 "max_tf_republish_age_s": 0.75,
                 "republish_held_odometry": True,
+                "publish_tf": vslam_gate_publish_tf,
+                "motion_command_timeout_s": 0.80,
+                "pure_rotation_linear_epsilon_mps": 0.015,
+                "pure_rotation_angular_min_radps": 0.04,
+                "pure_rotation_max_xy_drift_m": 0.015,
             }
         ],
         remappings=[
             ("raw_odometry", "/visual_slam/tracking/odometry"),
             ("status", "/visual_slam/status"),
+            ("cmd_vel", "/sn15/safe_cmd_vel"),
             ("odometry", "/sn15_vslam_gate/odometry"),
             ("health", "/sn15_vslam_gate/health"),
         ],
@@ -156,8 +182,8 @@ def generate_launch_description() -> LaunchDescription:
                 "scan_time": 0.0667,
                 "output_frame": "base_link",
                 "camera_x_m": 0.26,
-                "camera_y_m": -0.01,
-                "camera_z_m": 0.45,
+                "camera_y_m": 0.0,
+                "camera_z_m": 0.62,
                 "min_obstacle_height_m": 0.08,
                 "max_obstacle_height_m": 1.20,
                 "range_min_m": 0.12,
@@ -192,39 +218,148 @@ def generate_launch_description() -> LaunchDescription:
         executable="sn15_depth_obstacle_scan",
         name="sn15_depth_mapping_scan_projector",
         output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_depth_mapping_scan, "'.lower() in ['true', '1', 'yes']"])),
         parameters=[
             {
                 "scan_time": 0.0667,
                 "output_frame": "base_link",
                 "camera_x_m": 0.26,
-                "camera_y_m": -0.01,
-                "camera_z_m": 0.45,
+                "camera_y_m": 0.0,
+                "camera_z_m": 0.62,
                 "min_obstacle_height_m": 0.20,
                 "max_obstacle_height_m": 1.10,
                 "range_min_m": 0.45,
-                "range_max_m": 2.0,
-                "angle_min_rad": -0.95,
-                "angle_max_rad": 0.95,
+                "range_max_m": depth_mapping_range_m,
+                "angle_min_rad": -1.35,
+                "angle_max_rad": 1.35,
                 "angle_increment_rad": 0.01,
                 "row_stride": 3,
                 "col_stride": 2,
-                "min_points_per_bin": 6,
+                "min_points_per_bin": 4,
                 "self_mask_front_m": 0.55,
                 "self_mask_rear_m": 0.34,
                 "self_mask_half_width_m": 0.32,
                 "stamp_scans_with_current_time": True,
-                "stale_depth_stop_timeout_s": 0.75,
+                "stale_depth_stop_timeout_s": 0.0,
                 "watchdog_publish_period_s": 0.10,
                 "state_publish_period_s": 0.25,
                 "min_valid_depth_points": 512,
-                "max_obstacle_points": 500,
-                "max_finite_bins_for_spike": 70,
+                "max_obstacle_points": 0,
+                "max_finite_bins_for_spike": 0,
             }
         ],
         remappings=[
             ("depth", depth_obstacle_depth_topic),
             ("depth_camera_info", depth_obstacle_camera_info_topic),
             ("scan", "/oak/rgbd/mapping_scan"),
+        ],
+    )
+
+    rplidar_tf = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="sn15_rplidar_tf",
+        condition=IfCondition(PythonExpression(["'", enable_rplidar, "'.lower() in ['true', '1', 'yes']"])),
+        arguments=[
+            "--x",
+            laser_x,
+            "--y",
+            laser_y,
+            "--z",
+            laser_z,
+            "--yaw",
+            laser_yaw,
+            "--frame-id",
+            "base_link",
+            "--child-frame-id",
+            "laser",
+        ],
+    )
+
+    rplidar = Node(
+        package="rplidar_ros",
+        executable="rplidar_composition",
+        name="sn15_rplidar",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_rplidar, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "serial_port": "/dev/ttyrpl",
+                "serial_baudrate": 256000,
+                "frame_id": "laser",
+                "inverted": False,
+                "angle_compensate": False,
+            }
+        ],
+    )
+
+    scan_merger = Node(
+        package="sn15_bringup",
+        executable="sn15_scan_merger",
+        name="sn15_scan_merger",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_rplidar, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "output_frame": "base_link",
+                "angle_min_rad": -3.141592653589793,
+                "angle_max_rad": 3.141592653589793,
+                "angle_increment_rad": 0.03490658503988659,
+                "range_min_m": 0.12,
+                "range_max_m": mapping_range_m,
+                "use_depth_scan": enable_depth_mapping_scan,
+                "rplidar_x_m": laser_x,
+                "rplidar_y_m": laser_y,
+                "rplidar_yaw_rad": laser_yaw,
+                "stale_timeout_s": 0.20,
+                "max_source_age_delta_s": 0.10,
+                "publish_period_s": 0.10,
+            }
+        ],
+        remappings=[
+            ("rplidar_scan", "/scan"),
+            ("depth_scan", "/oak/rgbd/mapping_scan"),
+            ("fused_scan", "/sn15/fused_mapping_scan"),
+        ],
+    )
+
+    external_imu_tf = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="sn15_external_imu_tf",
+        condition=IfCondition(PythonExpression(["'", enable_external_imu, "'.lower() in ['true', '1', 'yes']"])),
+        arguments=[
+            "--x",
+            external_imu_x,
+            "--y",
+            external_imu_y,
+            "--z",
+            external_imu_z,
+            "--yaw",
+            external_imu_yaw,
+            "--frame-id",
+            "base_link",
+            "--child-frame-id",
+            external_imu_frame,
+        ],
+    )
+
+    external_imu = Node(
+        package="sn15_bringup",
+        executable="sn15_external_imu",
+        name="sn15_external_imu",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_external_imu, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "port": external_imu_port,
+                "baudrate": external_imu_baudrate,
+                "frame_id": external_imu_frame,
+            }
+        ],
+        remappings=[
+            ("data", "/sn15/external_imu/data"),
+            ("state", "/sn15/external_imu/state"),
         ],
     )
 
@@ -295,7 +430,7 @@ def generate_launch_description() -> LaunchDescription:
             SetEnvironmentVariable(name="FASTDDS_DEFAULT_PROFILES_FILE", value=fastdds_no_shm_profile),
             DeclareLaunchArgument(
                 "oakd_params",
-                default_value=PathJoinSubstitution([FindPackageShare("sn15_bringup"), "config", "oakd_pro.yaml"]),
+                default_value=PathJoinSubstitution([FindPackageShare("sn15_bringup"), "config", "oakd_pro_external_imu.yaml"]),
             ),
             DeclareLaunchArgument(
                 "isaac_vslam_params",
@@ -320,9 +455,30 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("depth_obstacle_depth_topic", default_value="/oak/stereo/image_raw"),
             DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info"),
             DeclareLaunchArgument("enable_oak_usb_monitor", default_value="True"),
+            DeclareLaunchArgument("enable_rplidar", default_value="True"),
+            DeclareLaunchArgument("enable_depth_mapping_scan", default_value="True"),
+            DeclareLaunchArgument("mapping_range_m", default_value="16.0"),
+            DeclareLaunchArgument("depth_mapping_range_m", default_value="3.0"),
+            DeclareLaunchArgument("laser_x", default_value="0.34"),
+            DeclareLaunchArgument("laser_y", default_value="0.0"),
+            DeclareLaunchArgument("laser_z", default_value="0.18"),
+            DeclareLaunchArgument("laser_yaw", default_value="3.19"),
+            DeclareLaunchArgument("vslam_gate_publish_tf", default_value="True"),
+            DeclareLaunchArgument("enable_external_imu", default_value="True"),
+            DeclareLaunchArgument("external_imu_port", default_value="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"),
+            DeclareLaunchArgument("external_imu_baudrate", default_value="115200"),
+            DeclareLaunchArgument("external_imu_frame", default_value="external_imu_link"),
+            DeclareLaunchArgument("external_imu_x", default_value="0.0"),
+            DeclareLaunchArgument("external_imu_y", default_value="0.0"),
+            DeclareLaunchArgument("external_imu_z", default_value="0.20"),
+            DeclareLaunchArgument("external_imu_yaw", default_value="0.0"),
+            DeclareLaunchArgument("vslam_imu_topic", default_value="/sn15/external_imu/data"),
+            DeclareLaunchArgument("vslam_imu_frame", default_value="external_imu_link"),
             DeclareLaunchArgument("require_cuda", default_value="True"),
             OpaqueFunction(function=_cuda_preflight),
             LogInfo(msg="SN15 OAK mapping mode starts no static map server and no map/odom anchor"),
+            external_imu_tf,
+            external_imu,
             depthai_driver,
             TimerAction(
                 period=oak_startup_delay_s,
@@ -332,6 +488,9 @@ def generate_launch_description() -> LaunchDescription:
                     vslam_gate,
                     depth_scan_projector,
                     depth_mapping_scan_projector,
+                    rplidar_tf,
+                    rplidar,
+                    scan_merger,
                     oak_usb_monitor,
                     TimerAction(
                         period=vslam_startup_delay_s,

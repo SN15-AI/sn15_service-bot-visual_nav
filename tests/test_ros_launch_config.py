@@ -5,10 +5,14 @@ from unittest import TestCase
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAUNCH_FILE = REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "launch" / "sn15_vision_nav.launch.py"
 OAK_MAPPING_LAUNCH_FILE = REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "launch" / "sn15_oak_mapping.launch.py"
+OAK_FRESH_REFERENCE_MAPPING_LAUNCH_FILE = (
+    REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "launch" / "sn15_oak_fresh_reference_guided_mapping.launch.py"
+)
 OAK_AUTONOMOUS_MAPPING_LAUNCH_FILE = (
     REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "launch" / "sn15_oak_autonomous_mapping.launch.py"
 )
 OAKD_CONFIG = REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "config" / "oakd_pro.yaml"
+OAKD_EXTERNAL_IMU_CONFIG = REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "config" / "oakd_pro_external_imu.yaml"
 VSLAM_CONFIG = REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "config" / "isaac_vslam.yaml"
 OAK_NATIVE_MAPPING_LAUNCH_FILE = (
     REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "launch" / "sn15_oak_nvblox_mapping.launch.py"
@@ -42,7 +46,7 @@ class RosLaunchConfigTests(TestCase):
             launch_text,
         )
         self.assertIn(
-            "static_map_lifecycle,\n                                    static_map_active_guard,\n                                    map_odom_anchor,",
+            "static_map_lifecycle,\n                                    static_map_active_guard,\n                                    amcl,\n                                    amcl_lifecycle,\n                                    map_odom_anchor,",
             launch_text,
         )
         self.assertIn("starting nvblox perception before Nav2", launch_text)
@@ -86,24 +90,43 @@ class RosLaunchConfigTests(TestCase):
         self.assertNotIn("visual_slam_left_converter_container", launch_text)
         self.assertNotIn("visual_slam_right_converter_container", launch_text)
 
-    def test_oak_mapping_launch_uses_camera_scan_and_not_lidar_static_map_anchor(self) -> None:
+    def test_oak_mapping_launch_uses_fused_mapping_scan_and_not_lidar_static_map_anchor(self) -> None:
         launch_text = OAK_MAPPING_LAUNCH_FILE.read_text()
         setup_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "setup.py").read_text()
         slam_text = OAK_SLAM_CONFIG.read_text()
+        external_oak_text = OAKD_EXTERNAL_IMU_CONFIG.read_text()
 
         self.assertIn("sn15_oak_mapping.launch.py", setup_text)
         self.assertIn("sn15_oak_autonomous_mapping.launch.py", setup_text)
         self.assertIn("slam_toolbox_oak_mapper.yaml", setup_text)
         self.assertIn("slam_toolbox_oak_localization.yaml", setup_text)
+        self.assertIn("config/oakd_pro_external_imu.yaml", setup_text)
+        self.assertIn("oakd_pro_external_imu.yaml", launch_text)
+        self.assertIn("i_enable_imu: false", external_oak_text)
+        self.assertIn('i_tf_imu_from_descr: "false"', external_oak_text)
         self.assertIn('FindPackageShare("slam_toolbox"), "launch", "online_async_launch.py"', launch_text)
         self.assertIn('"slam_params_file": slam_params', launch_text)
         self.assertIn('executable="lifecycle_manager"', launch_text)
         self.assertIn('"node_names": ["slam_toolbox"]', launch_text)
         self.assertIn('"use_lifecycle_manager": "true"', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_external_imu", default_value="True")', launch_text)
+        self.assertIn('DeclareLaunchArgument("mapping_range_m", default_value="16.0")', launch_text)
+        self.assertIn('DeclareLaunchArgument("depth_mapping_range_m", default_value="3.0")', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_imu_topic", default_value="/sn15/external_imu/data")', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_imu_frame", default_value="external_imu_link")', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_tracking_mode", default_value="1")', launch_text)
+        self.assertIn('executable="sn15_external_imu"', launch_text)
+        self.assertIn('("data", "/sn15/external_imu/data")', launch_text)
+        self.assertIn('("visual_slam/imu", vslam_imu_topic)', launch_text)
+        self.assertIn('"imu_frame": vslam_imu_frame', launch_text)
         self.assertIn('executable="sn15_depth_obstacle_scan"', launch_text)
+        self.assertIn('executable="sn15_scan_merger"', launch_text)
         self.assertIn('("scan", "/oak/rgbd/scan")', launch_text)
         self.assertIn('("scan", "/oak/rgbd/mapping_scan")', launch_text)
+        self.assertIn('("depth_scan", "/oak/rgbd/mapping_scan")', launch_text)
+        self.assertIn('("fused_scan", "/sn15/fused_mapping_scan")', launch_text)
         self.assertIn('executable="sn15_vslam_gate"', launch_text)
+        self.assertIn('"allow_automatic_reseed": True', launch_text)
         self.assertNotIn('executable="map_server"', launch_text)
         self.assertNotIn('executable="sn15_map_odom_anchor"', launch_text)
         self.assertNotIn('executable="sn15_drive_bridge"', launch_text)
@@ -111,9 +134,18 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("base_frame: base_link", slam_text)
         self.assertIn("odom_frame: odom", slam_text)
         self.assertIn("map_frame: map", slam_text)
-        self.assertIn("scan_topic: /oak/rgbd/mapping_scan", slam_text)
+        self.assertIn("scan_topic: /sn15/fused_mapping_scan", slam_text)
         self.assertIn("min_laser_range: 0.45", slam_text)
-        self.assertIn("max_laser_range: 2.00", slam_text)
+        self.assertIn("max_laser_range: 16.00", slam_text)
+
+    def test_fresh_reference_mapping_passes_vslam_tracking_mode(self) -> None:
+        launch_text = OAK_FRESH_REFERENCE_MAPPING_LAUNCH_FILE.read_text()
+
+        self.assertIn('vslam_tracking_mode = LaunchConfiguration("vslam_tracking_mode")', launch_text)
+        self.assertIn('"vslam_tracking_mode": vslam_tracking_mode', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_tracking_mode", default_value="1")', launch_text)
+        self.assertIn('DeclareLaunchArgument("mapping_range_m", default_value="16.0")', launch_text)
+        self.assertIn('DeclareLaunchArgument("depth_mapping_range_m", default_value="3.0")', launch_text)
 
     def test_oak_autonomous_mapping_is_bounded_guarded_and_saves_oak_map(self) -> None:
         launch_text = OAK_AUTONOMOUS_MAPPING_LAUNCH_FILE.read_text()
@@ -159,12 +191,39 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"enforce_estop": real_drive', launch_text)
         self.assertIn("sn15_oak_usb_monitor = sn15_bringup.oak_usb_monitor:main", setup_text)
 
+    def test_external_imu_is_available_and_vslam_imu_topic_is_switchable(self) -> None:
+        launch_text = LAUNCH_FILE.read_text()
+        setup_text = (REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "setup.py").read_text()
+        debug_launch = (
+            REPO_ROOT / "ros2_ws" / "src" / "sn15_bringup" / "launch" / "sn15_external_imu_debug.launch.py"
+        ).read_text()
+
+        self.assertIn("sn15_external_imu = sn15_bringup.external_imu:main", setup_text)
+        self.assertIn("launch/sn15_external_imu_debug.launch.py", setup_text)
+        self.assertIn('DeclareLaunchArgument("enable_external_imu", default_value="False")', launch_text)
+        self.assertIn(
+            'DeclareLaunchArgument("external_imu_port", default_value="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0")',
+            launch_text,
+        )
+        self.assertIn('DeclareLaunchArgument("external_imu_baudrate", default_value="115200")', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_imu_topic", default_value="/oak/imu/data")', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_imu_frame", default_value="oak_imu_frame")', launch_text)
+        self.assertIn('executable="sn15_external_imu"', launch_text)
+        self.assertIn('("data", "/sn15/external_imu/data")', launch_text)
+        self.assertIn('("state", "/sn15/external_imu/state")', launch_text)
+        self.assertIn('("visual_slam/imu", vslam_imu_topic)', launch_text)
+        self.assertIn('"imu_frame": vslam_imu_frame', launch_text)
+        self.assertIn('DeclareLaunchArgument("port", default_value="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0")', debug_launch)
+        self.assertIn('executable="static_transform_publisher"', debug_launch)
+
     def test_oakd_pro_active_stereo_ir_is_enabled(self) -> None:
         config_text = OAKD_CONFIG.read_text()
 
         self.assertIn("i_enable_ir: true", config_text)
         self.assertIn("r_laser_dot_intensity: 0.4", config_text)
         self.assertIn("r_floodlight_intensity: 0.0", config_text)
+        self.assertIn('i_tf_cam_pos_y: "0.0"', config_text)
+        self.assertIn('i_tf_cam_pos_z: "0.62"', config_text)
 
     def test_navigation_launch_reduces_optional_rgb_bandwidth_by_default(self) -> None:
         launch_text = LAUNCH_FILE.read_text()
@@ -189,9 +248,12 @@ class RosLaunchConfigTests(TestCase):
             'DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info")',
             launch_text,
         )
+        self.assertIn('DeclareLaunchArgument("navigation_depth_range_m", default_value="3.0")', launch_text)
         self.assertIn('"output_frame": "base_link"', launch_text)
+        self.assertIn('"camera_y_m": 0.0', launch_text)
+        self.assertIn('"camera_z_m": 0.62', launch_text)
         self.assertIn('"min_obstacle_height_m": 0.12', launch_text)
-        self.assertIn('"range_max_m": 2.0', launch_text)
+        self.assertIn('"range_max_m": navigation_depth_range_m', launch_text)
         self.assertIn('"min_points_per_bin": 4', launch_text)
         self.assertIn('"self_mask_front_m": 0.36', launch_text)
         self.assertIn('"self_mask_half_width_m": 0.24', launch_text)
@@ -268,7 +330,8 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"ultrasonic_default_min_range_m": 0.03', launch_text)
         self.assertIn('"ultrasonic_default_max_range_m": 4.0', launch_text)
         self.assertIn('"ultrasonic_stale_blocks_forward": False', launch_text)
-        self.assertIn('"require_map_pose_alignment": True', launch_text)
+        self.assertIn('"require_map_pose_alignment": safety_require_map_pose_alignment', launch_text)
+        self.assertIn('DeclareLaunchArgument("safety_require_map_pose_alignment", default_value="False")', launch_text)
         self.assertIn('"reject_unconfirmed_current_pose_startup": True', launch_text)
         self.assertIn('"/sn15_map_odom_anchor/state"', (REPO_ROOT / "ros2_ws/src/sn15_bringup/sn15_bringup/safety_gate.py").read_text())
         self.assertIn('"ultrasonic_topic_prefix": "/sn15/ultrasonic"', launch_text)
@@ -320,7 +383,7 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("do_refinement: true", planner_section)
         self.assertNotIn("nav2_navfn_planner::NavfnPlanner", planner_section)
 
-    def test_navigation_costmaps_use_rplidar_scan_not_depth_for_dynamic_avoidance(self) -> None:
+    def test_navigation_costmaps_use_long_rplidar_with_local_depth_assist(self) -> None:
         nav2_text = NAV2_CONFIG.read_text()
         launch_text = LAUNCH_FILE.read_text()
 
@@ -333,11 +396,15 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('("obstacle_scan", "/scan")', launch_text)
         self.assertIn("collision_monitor:", nav2_text)
         self.assertIn("topic: /scan", nav2_text)
+        self.assertIn("topic: /oak/rgbd/scan", nav2_text)
         self.assertIn("plugin: nav2_costmap_2d::ObstacleLayer", nav2_text)
-        self.assertIn("observation_sources: rplidar_scan", nav2_text)
+        self.assertIn("observation_sources: rplidar_scan oak_depth_scan", nav2_text)
         self.assertIn("data_type: LaserScan", nav2_text)
-        self.assertIn("obstacle_max_range: 2.0", nav2_text)
-        self.assertIn("raytrace_max_range: 2.5", nav2_text)
+        self.assertIn("obstacle_max_range: 16.0", nav2_text)
+        self.assertIn("raytrace_max_range: 16.0", nav2_text)
+        self.assertIn("obstacle_max_range: 3.0", nav2_text)
+        self.assertIn("raytrace_max_range: 3.0", nav2_text)
+        self.assertIn("clearing: false", nav2_text)
         self.assertLess(
             nav2_text.index("obstacle_layer:\n        plugin: nav2_costmap_2d::ObstacleLayer"),
             nav2_text.index("denoise_layer:\n        plugin: nav2_costmap_2d::DenoiseLayer"),
@@ -360,13 +427,13 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("regulated_linear_scaling_min_speed: 0.04", nav2_text)
         self.assertIn("min_approach_linear_velocity: 0.04", nav2_text)
         self.assertIn("approach_velocity_scaling_dist: 0.75", nav2_text)
-        self.assertIn("desired_linear_vel: 0.12", nav2_text)
+        self.assertIn("desired_linear_vel: 0.10", nav2_text)
 
     def test_guarded_robot_footprint_preserves_known_pillar_gap(self) -> None:
         nav2_text = NAV2_CONFIG.read_text()
 
         self.assertGreaterEqual(nav2_text.count("inflation_radius: 0.40"), 2)
-        self.assertIn('footprint: "[[0.30, 0.225], [0.30, -0.225], [-0.30, -0.225], [-0.30, 0.225]]"', nav2_text)
+        self.assertIn('footprint: "[[0.275, 0.210], [0.275, -0.210], [-0.275, -0.210], [-0.275, 0.210]]"', nav2_text)
         self.assertIn('points: "[[0.55, 0.34], [0.55, -0.34], [0.28, -0.34], [0.28, 0.34]]"', nav2_text)
         self.assertIn("cost_scaling_dist: 0.16", nav2_text)
         self.assertIn("inflation_cost_scaling_factor: 8.0", nav2_text)
@@ -390,11 +457,23 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('executable="map_server"', launch_text)
         self.assertIn('executable="sn15_manual_teleop_relay"', launch_text)
         self.assertIn('DeclareLaunchArgument("enable_static_map_server", default_value="True")', launch_text)
-        self.assertIn('DeclareLaunchArgument("enable_map_odom_anchor", default_value="True")', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_amcl_localization", default_value="True")', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_map_odom_anchor", default_value="False")', launch_text)
         self.assertIn('"map_odom_anchor_path"', launch_text)
         self.assertIn('"static_map_yaml"', launch_text)
+        self.assertIn('"map_56.yaml"', launch_text)
+        self.assertIn('"map_56.map_odom_anchor.json"', launch_text)
+        self.assertIn('"map_56.home.json"', launch_text)
+        self.assertIn('"map_56.current_pose.json"', launch_text)
+        self.assertIn('"map_56.traversed_path.jsonl"', launch_text)
         self.assertIn('("map", "/sn15/static_map")', launch_text)
+        self.assertIn('package="nav2_amcl"', launch_text)
+        self.assertIn('executable="amcl"', launch_text)
+        self.assertIn('name="lifecycle_manager_amcl"', launch_text)
+        self.assertIn('"node_names": ["amcl"]', launch_text)
+        self.assertIn('("scan", "/scan")', launch_text)
         self.assertIn('executable="sn15_map_odom_anchor"', launch_text)
+        self.assertIn("'.lower() in ['true', '1', 'yes'] and not ('", launch_text)
         self.assertIn('DeclareLaunchArgument("assume_start_at_saved_home", default_value="True")', launch_text)
         self.assertIn('DeclareLaunchArgument("startup_pose_source", default_value="saved_home")', launch_text)
         self.assertIn('"initialize_from_persisted_map_base": assume_start_at_saved_home', launch_text)
@@ -402,6 +481,27 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn('"static_map_yaml_path": static_map_yaml', launch_text)
         self.assertIn('"static_map_topic": "/sn15/static_map"', launch_text)
         self.assertIn('"preserve_map_pose_across_odom_reseed": True', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_visual_slam", default_value="True")', launch_text)
+        self.assertIn('DeclareLaunchArgument("map_odom_anchor_odometry_topic", default_value="/sn15_vslam_gate/odometry")', launch_text)
+        self.assertIn('DeclareLaunchArgument("map_odom_anchor_require_vslam_health", default_value="True")', launch_text)
+        self.assertIn('"odometry_topic": map_odom_anchor_odometry_topic', launch_text)
+        self.assertIn('"require_vslam_health": map_odom_anchor_require_vslam_health', launch_text)
+        self.assertIn('DeclareLaunchArgument("enable_wheel_feedback", default_value="False")', launch_text)
+        self.assertIn('DeclareLaunchArgument("wheel_odom_frame", default_value="odom")', launch_text)
+        self.assertIn('DeclareLaunchArgument("publish_wheel_odom_tf", default_value="False")', launch_text)
+        self.assertIn('DeclareLaunchArgument("vslam_gate_publish_tf", default_value="True")', launch_text)
+        self.assertIn('"wheel_odom_frame": wheel_odom_frame', launch_text)
+        self.assertIn('"publish_wheel_odom_tf": publish_wheel_odom_tf', launch_text)
+        self.assertIn('"publish_tf": vslam_gate_publish_tf', launch_text)
+        self.assertIn("config/nav2_params_wheel_odom.yaml", setup_text)
+        self.assertIn('base_frame_id: "base_link"', nav2_text)
+        self.assertIn('map_topic: "/sn15/static_map"', nav2_text)
+        self.assertIn('scan_topic: "/scan"', nav2_text)
+        self.assertIn("set_initial_pose: true", nav2_text)
+        self.assertIn("initial_pose.x: 0.001133789774030447", nav2_text)
+        self.assertIn("initial_pose.yaw: -0.005666077620778399", nav2_text)
+        self.assertIn("laser_max_range: 16.0", nav2_text)
+        self.assertIn("update_min_d: 0.05", nav2_text)
         self.assertIn('BTCPP_format="4"', bt_text)
         self.assertIn("PathExpiringTimer", bt_text)
         self.assertIn("IsPathValid", bt_text)
@@ -570,13 +670,13 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("controller_frequency: 10.0", nav2_text)
         self.assertIn("angular_dist_threshold: 0.80", nav2_text)
         self.assertIn("angular_disengage_threshold: 0.35", nav2_text)
-        self.assertIn("rotate_to_heading_angular_vel: 0.20", nav2_text)
-        self.assertIn("max_angular_accel: 0.70", nav2_text)
+        self.assertIn("rotate_to_heading_angular_vel: 0.14", nav2_text)
+        self.assertIn("max_angular_accel: 0.35", nav2_text)
         self.assertIn("simulate_ahead_time: 0.6", nav2_text)
         self.assertIn('"nav2_home_cmd_passthrough_timeout_s": 8.0', launch_text)
         self.assertIn("forward_sampling_distance: 0.45", nav2_text)
-        self.assertIn("lookahead_dist: 0.35", nav2_text)
-        self.assertIn("curvature_lookahead_dist: 0.35", nav2_text)
+        self.assertIn("lookahead_dist: 0.55", nav2_text)
+        self.assertIn("curvature_lookahead_dist: 0.55", nav2_text)
         self.assertIn("max_velocity: [0.12, 0.0, 0.30]", nav2_text)
         self.assertIn("max_accel: [0.10, 0.0, 0.45]", nav2_text)
         self.assertIn("max_decel: [-0.15, 0.0, -0.45]", nav2_text)

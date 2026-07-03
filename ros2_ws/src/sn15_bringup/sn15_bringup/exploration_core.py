@@ -20,7 +20,7 @@ class ExplorationConfig:
     reverse_alignment_penalty: float = 18.0
     heading_error_weight: float = 4.0
     max_candidate_goals: int = 24
-    footprint: RectangularFootprint = RectangularFootprint(half_length_m=0.30, half_width_m=0.225, padding_m=0.04)
+    footprint: RectangularFootprint = RectangularFootprint(half_length_m=0.275, half_width_m=0.210, padding_m=0.04)
 
     def validate(self) -> None:
         if self.min_goal_distance_m < 0.0:

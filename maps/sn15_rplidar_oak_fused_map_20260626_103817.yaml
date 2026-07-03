@@ -1,0 +1,7 @@
+image: sn15_rplidar_oak_fused_map_20260626_103817.pgm
+mode: trinary
+resolution: 0.050
+origin: [-4.692, -3.169, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

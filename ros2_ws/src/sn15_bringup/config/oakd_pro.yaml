@@ -11,8 +11,8 @@
       i_tf_base_frame: oak
       i_tf_parent_frame: base_link
       i_tf_cam_pos_x: "0.26"
-      i_tf_cam_pos_y: "-0.01"
-      i_tf_cam_pos_z: "0.45"
+      i_tf_cam_pos_y: "0.0"
+      i_tf_cam_pos_z: "0.62"
       i_tf_cam_roll: "0.0"
       i_tf_cam_pitch: "0.0"
       i_tf_cam_yaw: "0.0"

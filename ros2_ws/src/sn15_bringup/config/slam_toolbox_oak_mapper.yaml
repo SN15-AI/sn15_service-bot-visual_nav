@@ -4,15 +4,15 @@ slam_toolbox:
 
     # OAK-native 2D mapping:
     # - odom->base_link comes from Isaac VSLAM through sn15_vslam_gate.
-    # - /oak/rgbd/mapping_scan is projected from OAK stereo depth, not lidar.
-    #   It is separate from the safety scan so near-field robot/body artifacts
-    #   do not get baked into the occupancy map.
+    # - /sn15/fused_mapping_scan merges longer RPLidar walls with a short OAK
+    #   depth projection. The safety scan remains separate so near-field
+    #   robot/body artifacts do not get baked into the occupancy map.
     # - slam_toolbox owns map->odom while mapping is running.
     mode: mapping
     odom_frame: odom
     map_frame: map
     base_frame: base_link
-    scan_topic: /oak/rgbd/mapping_scan
+    scan_topic: /sn15/fused_mapping_scan
     use_map_saver: true
 
     solver_plugin: solver_plugins::CeresSolver
@@ -25,12 +25,12 @@ slam_toolbox:
     debug_logging: false
     throttle_scans: 1
     transform_publish_period: 0.02
-    map_update_interval: 2.0
+    map_update_interval: 0.5
     resolution: 0.05
     restamp_tf: false
     min_laser_range: 0.45
-    max_laser_range: 2.00
-    minimum_time_interval: 0.20
+    max_laser_range: 16.00
+    minimum_time_interval: 0.10
     transform_timeout: 0.5
     tf_buffer_duration: 30.0
     stack_size_to_use: 40000000
@@ -42,10 +42,10 @@ slam_toolbox:
     minimum_travel_heading: 0.10
     check_min_dist_and_heading_precisely: true
     scan_buffer_size: 30
-    scan_buffer_maximum_scan_distance: 4.0
+    scan_buffer_maximum_scan_distance: 5.0
     link_match_minimum_response_fine: 0.10
-    link_scan_maximum_distance: 1.50
-    loop_search_maximum_distance: 4.00
+    link_scan_maximum_distance: 3.00
+    loop_search_maximum_distance: 6.00
     do_loop_closing: true
     loop_match_minimum_chain_size: 8
     loop_match_maximum_variance_coarse: 3.0

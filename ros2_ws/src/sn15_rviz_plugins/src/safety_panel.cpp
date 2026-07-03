@@ -247,12 +247,17 @@ private:
   void sendUnlockWheels()
   {
     stopTeleopHold();
-    if (!node_ || !reset_home_pose_client_) {
+    if (!node_) {
       setStatus("Unlock Wheels failed: panel is not initialized");
       return;
     }
+    if (!reset_home_pose_client_) {
+      sendDriveService(unlock_wheels_client_, "Unlock Wheels", "/sn15_drive_bridge/unlock_wheels");
+      return;
+    }
     if (!reset_home_pose_client_->service_is_ready()) {
-      setStatus("Unlock Wheels unavailable: /sn15_map_odom_anchor/reset_to_saved_home is not ready");
+      setStatus("Unlock Wheels requested: saved-home reset unavailable, unlocking wheels directly");
+      sendDriveService(unlock_wheels_client_, "Unlock Wheels", "/sn15_drive_bridge/unlock_wheels");
       return;
     }
 

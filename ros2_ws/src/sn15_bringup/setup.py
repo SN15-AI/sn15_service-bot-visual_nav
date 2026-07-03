@@ -21,15 +21,18 @@ setup(
                 "launch/sn15_oak_reference_explorer.launch.py",
                 "launch/sn15_oak_reference_guided_mapping.launch.py",
                 "launch/sn15_oak_fresh_reference_guided_mapping.launch.py",
+                "launch/sn15_external_imu_debug.launch.py",
             ],
         ),
         (
             f"share/{package_name}/config",
             [
                 "config/oakd_pro.yaml",
+                "config/oakd_pro_external_imu.yaml",
                 "config/isaac_vslam.yaml",
                 "config/isaac_vslam_oak_mapping.yaml",
                 "config/nav2_params.yaml",
+                "config/nav2_params_wheel_odom.yaml",
                 "config/nav2_oak_slam_reference_explore.yaml",
                 "config/sn15_nvblox.yaml",
                 "config/slam_toolbox_oak_mapper.yaml",
@@ -99,6 +102,8 @@ setup(
             "sn15_lidar_reference_explorer = sn15_bringup.lidar_reference_explorer:main",
             "sn15_oak_reference_guided_mapper = sn15_bringup.oak_reference_guided_mapper:main",
             "sn15_occupancy_grid_accumulator = sn15_bringup.occupancy_grid_accumulator:main",
+            "sn15_scan_merger = sn15_bringup.scan_merger:main",
+            "sn15_external_imu = sn15_bringup.external_imu:main",
         ],
     },
 )

@@ -37,7 +37,7 @@ class ManualTeleopRelay(Node):
         self._state_pub = self.create_publisher(String, "~/state", 10)
         self._services = []
         for label in ("forward", "back", "left", "right", "stop"):
-            self._services.append(self.create_service(Trigger, f"~/{label}", self._handler(label)))
+            self._services.append(self.create_service(Trigger, f"/{self.get_name()}/{label}", self._handler(label)))
         self.create_timer(float(self.get_parameter("publish_period_s").value), self._publish)
         self.get_logger().info(f"SN15 RViz manual teleop relay ready; latch_commands={self.state.config.latch_commands}")
 

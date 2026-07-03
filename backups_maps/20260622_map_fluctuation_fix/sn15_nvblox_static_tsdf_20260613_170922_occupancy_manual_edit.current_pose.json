@@ -1,0 +1,20 @@
+{
+  "format": "sn15_static_map_home_pose_v1",
+  "frame_id": "map",
+  "label": "current",
+  "map_yaml": "/home/sn15/code/chinna/sn15-chinna/maps/sn15_nvblox_static_tsdf_20260613_170922_occupancy_manual_edit.yaml",
+  "odom_base_at_update": {
+    "x_m": -0.002559321466833353,
+    "y_m": 0.01445967610925436,
+    "yaw_rad": -0.004133726659900306
+  },
+  "pose": {
+    "x_m": -0.002559321466833353,
+    "y_m": 0.01445967610925436,
+    "yaw_deg": -0.23684509127299816,
+    "yaw_rad": -0.004133726659900306
+  },
+  "source": "sn15_map_odom_anchor_current_pose",
+  "updated_at": "2026-06-22T10:48:17+05:30",
+  "wall_time_s": 1782105497.2026494
+}

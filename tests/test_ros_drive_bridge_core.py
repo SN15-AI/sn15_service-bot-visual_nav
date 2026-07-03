@@ -13,7 +13,11 @@ from sn15_bringup.drive_bridge_core import (
     DriveBridgeConfig,
     DriveBridgeRuntime,
     PythonCanalystTransport,
+    WheelFeedback,
+    WheelOdometryIntegrator,
     build_transport,
+    _wheel_feedback_from_frames,
+    _wheel_feedback_query_frames,
 )
 from sn15_bringup.run_recorder import _bgr_to_rgb, _mean_rgb_luma
 
@@ -201,7 +205,7 @@ class DriveBridgeCoreTests(TestCase):
         result = runtime.watchdog_tick()
 
         self.assertTrue(result.accepted)
-        self.assertEqual(result.reason, "watchdog ok")
+        self.assertEqual(result.reason, "watchdog zero hold")
         self.assertTrue(runtime._zero_command_sent)
         self.assertTrue(any(frame.data == bytes((0x23, 0xFF, 0x60, 0x03, 0, 0, 0, 0)) for frame in transport.frames))
 
@@ -327,6 +331,67 @@ class DriveBridgeCoreTests(TestCase):
         self.assertEqual(result.linear_mps, 0.12)
         self.assertEqual(result.angular_radps, -0.04)
         self.assertEqual([frame.data for frame in transport.frames], [bytes((0x23, 0xFF, 0x60, 0x03, 0x18, 0x00, 0x15, 0x00))])
+
+    def test_wheel_feedback_query_frames_match_controller_registers(self) -> None:
+        frames = _wheel_feedback_query_frames(0x601)
+
+        self.assertEqual([frame.can_id for frame in frames], [0x601, 0x601, 0x601])
+        self.assertEqual(frames[0].data, bytes((0x40, 0x41, 0x60, 0x00, 0, 0, 0, 0)))
+        self.assertEqual(frames[1].data, bytes((0x43, 0x64, 0x60, 0x01, 0, 0, 0, 0)))
+        self.assertEqual(frames[2].data, bytes((0x43, 0x64, 0x60, 0x02, 0, 0, 0, 0)))
+
+    def test_wheel_feedback_parses_sdo_position_responses(self) -> None:
+        frames = [
+            CanFrame(0x581, bytes((0x4B, 0x41, 0x60, 0x00, 0x37, 0x00))),
+            CanFrame(0x581, bytes((0x43, 0x64, 0x60, 0x01, 0xE8, 0x03, 0x00, 0x00))),
+            CanFrame(0x581, bytes((0x43, 0x64, 0x60, 0x02, 0x18, 0xFC, 0xFF, 0xFF))),
+        ]
+
+        feedback = _wheel_feedback_from_frames(frames, motor_can_id=0x601)
+
+        self.assertEqual(feedback, WheelFeedback(left_position_counts=1000, right_position_counts=-1000, statusword=0x37))
+
+    def test_wheel_odometry_integrates_forward_motion(self) -> None:
+        integrator = WheelOdometryIntegrator(
+            counts_per_revolution=1000,
+            wheel_radius_m=1.0 / (2.0 * 3.141592653589793),
+            wheel_base_m=0.5,
+            right_position_inverted=True,
+        )
+
+        first = integrator.update(WheelFeedback(0, 0), 10.0)
+        second = integrator.update(WheelFeedback(1000, -1000), 11.0)
+
+        self.assertIsNone(first)
+        self.assertIsNotNone(second)
+        assert second is not None
+        self.assertAlmostEqual(second.x_m, 1.0, places=6)
+        self.assertAlmostEqual(second.y_m, 0.0, places=6)
+        self.assertAlmostEqual(second.yaw_rad, 0.0, places=6)
+        self.assertAlmostEqual(second.linear_mps, 1.0, places=6)
+        self.assertAlmostEqual(second.angular_radps, 0.0, places=6)
+
+    def test_wheel_odometry_reset_starts_new_origin(self) -> None:
+        integrator = WheelOdometryIntegrator(
+            counts_per_revolution=1000,
+            wheel_radius_m=1.0 / (2.0 * 3.141592653589793),
+            wheel_base_m=0.5,
+            right_position_inverted=True,
+        )
+
+        integrator.update(WheelFeedback(0, 0), 10.0)
+        before_reset = integrator.update(WheelFeedback(1000, -1000), 11.0)
+        integrator.reset()
+        reset_origin = integrator.update(WheelFeedback(1000, -1000), 12.0)
+        after_reset = integrator.update(WheelFeedback(1500, -1500), 13.0)
+
+        self.assertIsNotNone(before_reset)
+        self.assertIsNone(reset_origin)
+        self.assertIsNotNone(after_reset)
+        assert after_reset is not None
+        self.assertAlmostEqual(after_reset.x_m, 0.5, places=6)
+        self.assertAlmostEqual(after_reset.y_m, 0.0, places=6)
+        self.assertAlmostEqual(after_reset.yaw_rad, 0.0, places=6)
 
     def test_run_recorder_image_helpers_are_deterministic(self) -> None:
         self.assertEqual(_bgr_to_rgb(bytes((1, 2, 3, 4, 5, 6))), bytes((3, 2, 1, 6, 5, 4)))
