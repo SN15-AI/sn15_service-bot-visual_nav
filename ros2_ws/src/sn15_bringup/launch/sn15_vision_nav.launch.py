@@ -74,6 +74,7 @@ def generate_launch_description() -> LaunchDescription:
     wheel_radius_m = LaunchConfiguration("wheel_radius_m")
     vslam_gate_publish_tf = LaunchConfiguration("vslam_gate_publish_tf")
     vslam_gate_max_publish_rate_hz = LaunchConfiguration("vslam_gate_max_publish_rate_hz")
+    enable_fused_odom = LaunchConfiguration("enable_fused_odom")
     enable_round_trip_mission = LaunchConfiguration("enable_round_trip_mission")
     mission_confirm = LaunchConfiguration("mission_confirm")
     enable_exploration_mission = LaunchConfiguration("enable_exploration_mission")
@@ -113,9 +114,11 @@ def generate_launch_description() -> LaunchDescription:
     coverage_sweep_startup_delay_s = LaunchConfiguration("coverage_sweep_startup_delay_s")
     enable_learned_freespace_scan = LaunchConfiguration("enable_learned_freespace_scan")
     learned_freespace_grid_topic = LaunchConfiguration("learned_freespace_grid_topic")
+    localization_scan_topic = LaunchConfiguration("localization_scan_topic")
     navigation_perception_topic = LaunchConfiguration("navigation_perception_topic")
     navigation_perception_type = LaunchConfiguration("navigation_perception_type")
     enable_navigation_supervisor = LaunchConfiguration("enable_navigation_supervisor")
+    enable_amcl_jump_guard = LaunchConfiguration("enable_amcl_jump_guard")
     enable_static_map_server = LaunchConfiguration("enable_static_map_server")
     enable_amcl_localization = LaunchConfiguration("enable_amcl_localization")
     static_map_yaml = LaunchConfiguration("static_map_yaml")
@@ -294,7 +297,15 @@ def generate_launch_description() -> LaunchDescription:
                 "max_tf_republish_age_s": 0.75,
                 "max_publish_rate_hz": vslam_gate_max_publish_rate_hz,
                 "republish_held_odometry": True,
-                "publish_tf": vslam_gate_publish_tf,
+                "publish_tf": PythonExpression(
+                    [
+                        "not ('",
+                        enable_fused_odom,
+                        "'.lower() in ['true', '1', 'yes']) and ('",
+                        vslam_gate_publish_tf,
+                        "'.lower() in ['true', '1', 'yes'])",
+                    ]
+                ),
                 "motion_command_timeout_s": 0.50,
                 "pure_rotation_linear_epsilon_mps": 0.02,
                 "pure_rotation_angular_min_radps": 0.04,
@@ -307,6 +318,75 @@ def generate_launch_description() -> LaunchDescription:
             ("cmd_vel", "/sn15/safe_cmd_vel"),
             ("odometry", "/sn15_vslam_gate/odometry"),
             ("health", "/sn15_vslam_gate/health"),
+        ],
+    )
+
+    fused_odom_ekf = Node(
+        package="robot_localization",
+        executable="ekf_node",
+        name="sn15_ekf_odom",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_fused_odom, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "use_sim_time": False,
+                "frequency": 30.0,
+                "sensor_timeout": 0.35,
+                "two_d_mode": True,
+                "transform_time_offset": 0.0,
+                "transform_timeout": 0.2,
+                "print_diagnostics": True,
+                "publish_tf": True,
+                "publish_acceleration": False,
+                "map_frame": "map",
+                "odom_frame": "odom",
+                "base_link_frame": "base_link",
+                "world_frame": "odom",
+                "odom0": "/wheel_odom",
+                "odom0_config": [
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    True,
+                    False,
+                    False,
+                    False,
+                    False,
+                    True,
+                    False,
+                    False,
+                    False,
+                ],
+                "odom0_queue_size": 10,
+                "odom0_differential": False,
+                "odom0_relative": False,
+                "odom0_twist_rejection_threshold": 1.5,
+                "odom1": "/sn15_vslam_gate/odometry",
+                "odom1_config": [
+                    True,
+                    True,
+                    False,
+                    False,
+                    False,
+                    True,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                ],
+                "odom1_queue_size": 10,
+                "odom1_differential": False,
+                "odom1_relative": True,
+                "odom1_pose_rejection_threshold": 1.0,
+            }
         ],
     )
 
@@ -560,10 +640,38 @@ def generate_launch_description() -> LaunchDescription:
                 ]
             )
         ),
-        parameters=[nav2_params],
+        parameters=[nav2_params, {"scan_topic": localization_scan_topic}],
         remappings=[
-            ("scan", "/scan"),
+            ("scan", localization_scan_topic),
             ("map", "/sn15/static_map"),
+        ],
+    )
+
+    localization_scan_selector = Node(
+        package="sn15_bringup",
+        executable="sn15_localization_scan_selector",
+        name="sn15_localization_scan_selector",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", use_nav2, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "rplidar_stale_timeout_s": 0.75,
+                "oak_stale_timeout_s": 0.75,
+                "rplidar_recover_hold_s": 2.0,
+                "oak_fallback_enabled": False,
+                "rplidar_retry_enabled": True,
+                "rplidar_retry_period_s": 2.0,
+                "initialpose_on_rplidar_recovery": True,
+                "initialpose_xy_covariance": 0.05,
+                "initialpose_yaw_covariance": 0.10,
+                "state_publish_period_s": 0.5,
+                "restamp_selected_scan": False,
+            }
+        ],
+        remappings=[
+            ("rplidar_scan", "/scan"),
+            ("oak_scan", "/oak/rgbd/scan"),
+            ("selected_scan", localization_scan_topic),
         ],
     )
 
@@ -589,7 +697,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "use_sim_time": False,
                 "autostart": True,
-                "node_names": ["map_server", "amcl"],
+                "node_names": ["amcl"],
             }
         ],
     )
@@ -721,7 +829,7 @@ def generate_launch_description() -> LaunchDescription:
         remappings=[
             ("nav_cmd_vel", "/sn15/collision_cmd_vel"),
             ("safety_state", "/sn15_safety_gate/state"),
-            ("obstacle_scan", "/scan"),
+            ("obstacle_scan", localization_scan_topic),
             ("cmd_vel_out", recovery_cmd_vel_topic),
         ],
     )
@@ -949,7 +1057,7 @@ def generate_launch_description() -> LaunchDescription:
                 "arm_token": arm_token,
                 "drive_confirm": drive_confirm,
                 "max_linear_mps": 0.22,
-                "max_angular_radps": 0.25,
+                "max_angular_radps": 0.30,
                 "linear_deadband_mps": 0.015,
                 "angular_deadband_radps": 0.02,
                 "watchdog_timeout_s": 0.75,
@@ -974,7 +1082,15 @@ def generate_launch_description() -> LaunchDescription:
                 "wheel_feedback_right_position_inverted": True,
                 "wheel_odom_frame": wheel_odom_frame,
                 "wheel_odom_child_frame": "base_link",
-                "publish_wheel_odom_tf": publish_wheel_odom_tf,
+                "publish_wheel_odom_tf": PythonExpression(
+                    [
+                        "not ('",
+                        enable_fused_odom,
+                        "'.lower() in ['true', '1', 'yes']) and ('",
+                        publish_wheel_odom_tf,
+                        "'.lower() in ['true', '1', 'yes'])",
+                    ]
+                ),
             }
         ],
         remappings=[("cmd_vel", "/sn15/safe_cmd_vel")],
@@ -992,7 +1108,7 @@ def generate_launch_description() -> LaunchDescription:
                 "state_publish_period_s": 1.0,
                 "max_linear_mps": 0.12,
                 "max_reverse_linear_mps": safety_max_reverse_linear_mps,
-                "max_angular_radps": 0.25,
+                "max_angular_radps": 0.30,
                 "linear_deadband_mps": 0.015,
                 "angular_deadband_radps": 0.02,
                 "watchdog_timeout_s": 0.70,
@@ -1343,6 +1459,42 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
+    amcl_jump_guard = Node(
+        package="sn15_bringup",
+        executable="sn15_amcl_jump_guard",
+        name="sn15_amcl_jump_guard",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "('",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes']) and ('",
+                    enable_amcl_localization,
+                    "'.lower() in ['true', '1', 'yes']) and ('",
+                    enable_amcl_jump_guard,
+                    "'.lower() in ['true', '1', 'yes'])",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "max_map_jump_m": 0.55,
+                "max_map_yaw_jump_rad": 0.55,
+                "max_odom_motion_for_jump_m": 0.20,
+                "max_odom_yaw_for_jump_rad": 0.25,
+                "startup_grace_s": 5.0,
+                "relocalization_grace_s": 3.0,
+                "action_cooldown_s": 2.0,
+                "cancel_service": "/navigate_to_pose/_action/cancel_goal",
+                "stop_services": [
+                    "/sn15_manual_teleop/stop",
+                    "/sn15_drive_bridge/lock_wheels",
+                ],
+            }
+        ],
+    )
+
     learned_freespace_scan = Node(
         package="sn15_bringup",
         executable="sn15_learned_freespace_scan",
@@ -1580,9 +1732,11 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
             DeclareLaunchArgument("nvblox_activation_delay_s", default_value="1.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
-            DeclareLaunchArgument("navigation_perception_topic", default_value="/scan"),
+            DeclareLaunchArgument("localization_scan_topic", default_value="/sn15/localization_scan"),
+            DeclareLaunchArgument("navigation_perception_topic", default_value="/sn15/localization_scan"),
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
             DeclareLaunchArgument("enable_navigation_supervisor", default_value="True"),
+            DeclareLaunchArgument("enable_amcl_jump_guard", default_value="True"),
             DeclareLaunchArgument("enable_static_map_server", default_value="True"),
             DeclareLaunchArgument("enable_amcl_localization", default_value="True"),
             DeclareLaunchArgument("enable_map_odom_anchor", default_value="False"),
@@ -1648,14 +1802,15 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
             DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
             DeclareLaunchArgument("manual_teleop_latch_commands", default_value="True"),
-            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="False"),
+            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="True"),
             DeclareLaunchArgument("recovery_cmd_vel_topic", default_value="/sn15/recovery_cmd_vel"),
             DeclareLaunchArgument("selected_cmd_vel_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_enforce_vslam_health", default_value="True"),
             DeclareLaunchArgument("safety_require_map_pose_alignment", default_value="False"),
-            DeclareLaunchArgument("wheel_base_m", default_value="0.46"),
-            DeclareLaunchArgument("wheel_radius_m", default_value="0.0508"),
+            DeclareLaunchArgument("wheel_base_m", default_value="0.36"),
+            DeclareLaunchArgument("wheel_radius_m", default_value="0.045"),
+            DeclareLaunchArgument("enable_fused_odom", default_value="False"),
             DeclareLaunchArgument("vslam_gate_publish_tf", default_value="True"),
             DeclareLaunchArgument("vslam_gate_max_publish_rate_hz", default_value="20.0"),
             DeclareLaunchArgument("wheel_odom_frame", default_value="odom"),
@@ -1727,11 +1882,13 @@ def generate_launch_description() -> LaunchDescription:
                                     ess_depth,
                                     disparity_baseline_patch,
                                     depth_scan_projector,
+                                    fused_odom_ekf,
                                     coverage_velocity_smoother,
                                     coverage_velocity_smoother_lifecycle,
                                     static_map_server,
                                     static_map_lifecycle,
                                     static_map_active_guard,
+                                    localization_scan_selector,
                                     amcl,
                                     amcl_lifecycle,
                                     map_odom_anchor,
@@ -1751,6 +1908,7 @@ def generate_launch_description() -> LaunchDescription:
                                                     blocked_forward_recovery,
                                                     home_navigator,
                                                     navigation_supervisor,
+                                                    amcl_jump_guard,
                                                     round_trip_mission,
                                                     patrol_mission,
                                                     exploration_mission,

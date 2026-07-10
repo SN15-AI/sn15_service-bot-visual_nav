@@ -193,9 +193,9 @@ local_costmap:
           marking: true
           clearing: true
           obstacle_min_range: 0.12
-          obstacle_max_range: 16.0
+          obstacle_max_range: 3.0
           raytrace_min_range: 0.12
-          raytrace_max_range: 16.0
+          raytrace_max_range: 3.0
           max_obstacle_height: 1.20
           inf_is_valid: false
         oak_depth_scan:
@@ -253,9 +253,9 @@ global_costmap:
           marking: false
           clearing: true
           obstacle_min_range: 0.12
-          obstacle_max_range: 16.0
+          obstacle_max_range: 3.0
           raytrace_min_range: 0.12
-          raytrace_max_range: 16.0
+          raytrace_max_range: 3.0
           max_obstacle_height: 1.20
           inf_is_valid: false
       denoise_layer:
@@ -348,7 +348,7 @@ collision_monitor:
     polygons: [FootprintStop, ForwardSlow]
     FootprintStop:
       type: polygon
-      points: "[[0.55, 0.34], [0.55, -0.34], [0.28, -0.34], [0.28, 0.34]]"
+      points: "[[1.28, 0.34], [1.28, -0.34], [0.28, -0.34], [0.28, 0.34]]"
       action_type: stop
       min_points: 4
       visualize: true
@@ -356,7 +356,7 @@ collision_monitor:
       enabled: true
     ForwardSlow:
       type: polygon
-      points: "[[1.10, 0.45], [1.10, -0.45], [0.55, -0.45], [0.55, 0.45]]"
+      points: "[[1.50, 0.45], [1.50, -0.45], [1.28, -0.45], [1.28, 0.45]]"
       action_type: slowdown
       min_points: 4
       slowdown_ratio: 0.45

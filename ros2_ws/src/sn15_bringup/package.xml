@@ -15,9 +15,11 @@
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>stereo_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>robot_localization</exec_depend>
   <exec_depend>depthai_ros_driver_v3</exec_depend>
   <exec_depend>depthimage_to_laserscan</exec_depend>
   <exec_depend>rplidar_ros</exec_depend>
