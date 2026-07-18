@@ -117,7 +117,7 @@ Visualization Manager:
       Value: true
     - Alpha: 0.75
       Class: rviz_default_plugins/Range
-      Color: 255; 190; 60
+      Color: 90; 180; 255
       Enabled: true
       Name: Left Ultrasonic
       Topic:
@@ -165,7 +165,7 @@ Visualization Manager:
       Value: true
     - Alpha: 0.75
       Class: rviz_default_plugins/Range
-      Color: 255; 190; 60
+      Color: 90; 180; 255
       Enabled: true
       Name: Right Ultrasonic
       Topic:

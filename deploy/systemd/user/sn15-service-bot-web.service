@@ -1,0 +1,15 @@
+[Unit]
+Description=SN15 service bot web dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/sn15/code/chinna/sn15-chinna
+Environment=SN15_ROS_DISTRO=jazzy
+ExecStart=/home/sn15/code/chinna/sn15-chinna/scripts/run_service_bot_web_server
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

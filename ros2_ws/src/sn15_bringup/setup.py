@@ -107,6 +107,7 @@ setup(
             "sn15_scan_merger = sn15_bringup.scan_merger:main",
             "sn15_localization_scan_selector = sn15_bringup.localization_scan_selector:main",
             "sn15_external_imu = sn15_bringup.external_imu:main",
+            "sn15_obstacle_stop_logger = sn15_bringup.obstacle_stop_logger:main",
         ],
     },
 )

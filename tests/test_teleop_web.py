@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import signal
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +17,9 @@ from sn15_navigation.occupancy_grid import GridCell, OCCUPIED, OccupancyGrid
 from sn15_web.teleop_server import (
     LiveIsaacVslamPublisher,
     NavigationMissionManager,
+    PatrolPointsManager,
+    PatrolServiceManager,
+    RobotStackManager,
     RosMapPoseBridge,
     TeleopDrive,
     TeleopSurveyRecorder,
@@ -29,6 +33,9 @@ from sn15_web.teleop_server import (
     static_maneuver_report,
     build_vslam_diagnostics,
 )
+
+
+TOPIC_INFO_WITH_SUBSCRIBER = "Type: std_msgs/msg/String\nSubscription count: 1\n"
 
 
 class TeleopDriveTests(unittest.TestCase):
@@ -484,6 +491,315 @@ class NavigationMissionManagerTests(unittest.TestCase):
         self.assertEqual(status["state"], "completed")
         self.assertNotEqual(status["message"], NavigationMissionManager.FORWARD_BLOCKED_MESSAGE)
         self.assertTrue(any(linear == 0.0 and angular < 0.0 and source == "autonomous_recovery" for linear, angular, source in drive.commands))
+
+
+class PatrolServiceManagerTests(unittest.TestCase):
+    def test_service_mode_publishes_selected_tables(self) -> None:
+        calls: list[list[str]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:3] == ["ros2", "node", "info"]:
+                return SimpleNamespace(returncode=0, stdout="/sn15_patrol_mission/go_to\n", stderr="")
+            calls.append(args)
+            return SimpleNamespace(returncode=0, stdout="published\n", stderr="")
+
+        manager = PatrolServiceManager(command_runner=runner)
+
+        result = manager.service_mode("mode2", ["table1", "t3"])
+
+        self.assertEqual(result["state"], "active")
+        self.assertEqual(json.loads(calls[-1][-1]), {"data": "mode2:t1,t3"})
+
+    def test_service_mode_reports_publish_failure_when_ros_pub_fails(self) -> None:
+        calls: list[list[str]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            calls.append(args)
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        manager = PatrolServiceManager(command_runner=runner)
+
+        result = manager.service_mode("mode1", ["t1"])
+
+        self.assertEqual(result["state"], "error")
+        self.assertEqual(result["message"], "node not found")
+        self.assertEqual([call[:3] for call in calls], [["ros2", "topic", "pub"]])
+
+    def test_status_includes_latest_patrol_mission_state_when_available(self) -> None:
+        mission_state = {
+            "state": "waiting_at_waypoint",
+            "waypoint": {"name": "t1"},
+            "wait_s": 30.0,
+            "wait_remaining_s": 18.5,
+        }
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:3] == ["ros2", "topic", "info"]:
+                return SimpleNamespace(returncode=0, stdout=TOPIC_INFO_WITH_SUBSCRIBER, stderr="")
+            if args[:3] == ["ros2", "topic", "echo"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps(mission_state) + "\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="unexpected command")
+
+        manager = PatrolServiceManager(command_runner=runner)
+
+        status = manager.status(check_graph=True)
+
+        self.assertTrue(status["mission_state_available"])
+        self.assertEqual(status["mission_state"]["state"], "waiting_at_waypoint")
+        self.assertEqual(status["mission_state"]["wait_remaining_s"], 18.5)
+
+    def test_single_table_modes_reject_multiple_tables(self) -> None:
+        manager = PatrolServiceManager(command_runner=lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""))
+
+        with self.assertRaises(ValueError):
+            manager.service_mode("mode1", ["table1", "table2"])
+
+    def test_service_mode_rejects_disabled_table_points(self) -> None:
+        manager = PatrolServiceManager(
+            command_runner=lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
+            enabled_tables_provider=lambda: ("t1", "t2"),
+        )
+
+        with self.assertRaisesRegex(ValueError, "not enabled: t3"):
+            manager.service_mode("mode2", ["t1", "t3"])
+
+    def test_direct_table_command_rejects_disabled_table_points(self) -> None:
+        manager = PatrolServiceManager(
+            command_runner=lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
+            enabled_tables_provider=lambda: ("t1",),
+        )
+
+        with self.assertRaisesRegex(ValueError, "not enabled: t2"):
+            manager.publish("t2", flow="service_table")
+
+    def test_cancel_service_resume_patrol_publishes_stop_then_patrol(self) -> None:
+        commands: list[str] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            commands.append(json.loads(args[-1])["data"])
+            return SimpleNamespace(returncode=0, stdout="published\n", stderr="")
+
+        manager = PatrolServiceManager(command_runner=runner)
+
+        result = manager.cancel_service_resume_patrol()
+
+        self.assertEqual(result["state"], "active")
+        self.assertEqual(commands, ["stop", "patrol"])
+
+
+class PatrolPointsManagerTests(unittest.TestCase):
+    def test_save_writes_contiguous_t_points(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        points_path = root / "service_points.txt"
+        manager = PatrolPointsManager(root_dir=root, points_path=points_path)
+
+        result = manager.save(
+            {
+                "points": [
+                    {"name": "kitchen", "x_m": 1.0, "y_m": 2.0, "yaw_rad": 0.0},
+                    {"name": "counter", "x_m": 3.0, "y_m": 4.0, "yaw_rad": 1.0},
+                    {"name": "t1", "enabled": True, "x_m": 5.0, "y_m": 6.0, "yaw_rad": 0.5},
+                    {"name": "t2", "enabled": True, "x_m": 7.0, "y_m": 8.0, "yaw_rad": 0.0},
+                ]
+            }
+        )
+
+        self.assertTrue(result["saved"])
+        text = points_path.read_text(encoding="utf-8")
+        self.assertIn("t1 5.000 6.000 0.500000", text)
+        self.assertIn("t2 7.000 8.000 0.000000", text)
+        self.assertNotIn("table1", text)
+
+    def test_save_rejects_table_gap(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        manager = PatrolPointsManager(root_dir=root, points_path=root / "service_points.txt")
+
+        with self.assertRaisesRegex(ValueError, "missing: t2"):
+            manager.save(
+                {
+                    "points": [
+                        {"name": "kitchen", "x_m": 1.0, "y_m": 2.0},
+                        {"name": "counter", "x_m": 3.0, "y_m": 4.0},
+                        {"name": "t1", "enabled": True, "x_m": 5.0, "y_m": 6.0},
+                        {"name": "t3", "enabled": True, "x_m": 7.0, "y_m": 8.0},
+                    ]
+                }
+            )
+
+
+class RobotStackManagerTests(unittest.TestCase):
+    def test_start_does_not_launch_duplicate_when_patrol_topic_is_visible(self) -> None:
+        starts: list[list[str]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            return SimpleNamespace(returncode=0, stdout=TOPIC_INFO_WITH_SUBSCRIBER, stderr="")
+
+        manager = RobotStackManager(
+            root_dir=Path(tempfile.mkdtemp()),
+            command_runner=runner,
+            process_starter=lambda args, **kwargs: starts.append(args),
+        )
+
+        result = manager.start()
+
+        self.assertEqual(result["state"], "running")
+        self.assertEqual(starts, [])
+
+    def test_start_launches_script_when_patrol_topic_is_missing(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        script = root / "launch_stack"
+        script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+        starts: list[list[str]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self) -> None:
+                return None
+
+        def starter(args: list[str], **_: object) -> FakeProcess:
+            starts.append(args)
+            return FakeProcess()
+
+        manager = RobotStackManager(root_dir=root, launch_script=script, command_runner=runner, process_starter=starter)
+
+        result = manager.start()
+
+        self.assertEqual(result["state"], "starting")
+        self.assertEqual(starts, [[str(script)]])
+        self.assertTrue(Path(result["log_path"]).exists())
+
+    def test_status_reports_canalyst_failure_from_launch_log(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        script = root / "launch_stack"
+        script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        class FakeProcess:
+            returncode = 1
+
+            def poll(self) -> int:
+                return 1
+
+        manager = RobotStackManager(root_dir=root, launch_script=script, command_runner=runner, process_starter=lambda args, **kwargs: FakeProcess())
+
+        started = manager.start()
+        Path(started["log_path"]).write_text(
+            "[sn15_drive_bridge-15] sn15_drive_bridge startup/runtime failed: No Canalyst-II USB device found\n",
+            encoding="utf-8",
+        )
+
+        status = manager.status()
+
+        self.assertEqual(status["state"], "error")
+        self.assertIn("CANalyst-II USB adapter is not detected", status["message"])
+        self.assertEqual(status["log_path"], started["log_path"])
+
+    def test_status_reports_canalyst_failure_when_launch_process_is_gone(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        script = root / "launch_stack"
+        script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=1, stdout="", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self) -> None:
+                return None
+
+        manager = RobotStackManager(root_dir=root, launch_script=script, command_runner=runner, process_starter=lambda args, **kwargs: FakeProcess())
+
+        started = manager.start()
+        Path(started["log_path"]).write_text("ValueError: No Canalyst-II USB device found\n", encoding="utf-8")
+
+        status = manager.status(check_graph=True)
+
+        self.assertEqual(status["state"], "error")
+        self.assertIn("CANalyst-II USB adapter is not detected", status["message"])
+
+    def test_status_discovers_latest_canalyst_failure_after_dashboard_restart(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        log_dir = root / "data" / "runs" / "ros_logs"
+        log_dir.mkdir(parents=True)
+        log_path = log_dir / "service_robot_stack_123.log"
+        log_path.write_text("ValueError: No Canalyst-II USB device found\n", encoding="utf-8")
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=1, stdout="", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        manager = RobotStackManager(root_dir=root, command_runner=runner)
+
+        status = manager.status(check_graph=True)
+
+        self.assertEqual(status["state"], "error")
+        self.assertIn("CANalyst-II USB adapter is not detected", status["message"])
+        self.assertEqual(status["log_path"], str(log_path))
+
+    def test_start_does_not_launch_duplicate_when_launch_process_exists(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        script = root / "launch_stack"
+        script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+        starts: list[list[str]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=0, stdout="123\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        manager = RobotStackManager(
+            root_dir=root,
+            launch_script=script,
+            command_runner=runner,
+            process_starter=lambda args, **kwargs: starts.append(args),
+        )
+
+        result = manager.start()
+
+        self.assertEqual(result["state"], "running")
+        self.assertEqual(starts, [])
+
+    def test_kill_terminates_detected_launch_process_group(self) -> None:
+        killed: list[tuple[int, int]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=0, stdout="1234\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        manager = RobotStackManager(
+            root_dir=Path(tempfile.mkdtemp()),
+            command_runner=runner,
+            process_killer=lambda pgid, sig: killed.append((pgid, sig)),
+            process_group_getter=lambda pid: 9000 + pid,
+        )
+
+        result = manager.kill()
+
+        self.assertEqual(result["state"], "idle")
+        self.assertEqual(result["killed_process_groups"], [10234])
+        self.assertEqual(killed, [(10234, signal.SIGTERM)])
+
+    def test_kill_reports_idle_when_stack_is_not_running(self) -> None:
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+        manager = RobotStackManager(root_dir=Path(tempfile.mkdtemp()), command_runner=runner)
+
+        result = manager.kill()
+
+        self.assertEqual(result["state"], "idle")
+        self.assertEqual(result["killed_process_groups"], [])
 
 
 class StaticManeuverReportTests(unittest.TestCase):

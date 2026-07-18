@@ -186,23 +186,12 @@ local_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
-        observation_sources: rplidar_scan oak_depth_scan
+        observation_sources: rplidar_scan
         rplidar_scan:
           topic: /scan
           data_type: LaserScan
           marking: true
           clearing: true
-          obstacle_min_range: 0.12
-          obstacle_max_range: 3.0
-          raytrace_min_range: 0.12
-          raytrace_max_range: 3.0
-          max_obstacle_height: 1.20
-          inf_is_valid: false
-        oak_depth_scan:
-          topic: /oak/rgbd/scan
-          data_type: LaserScan
-          marking: true
-          clearing: false
           obstacle_min_range: 0.12
           obstacle_max_range: 3.0
           raytrace_min_range: 0.12
@@ -250,7 +239,7 @@ global_costmap:
         rplidar_scan:
           topic: /scan
           data_type: LaserScan
-          marking: false
+          marking: true
           clearing: true
           obstacle_min_range: 0.12
           obstacle_max_range: 3.0
@@ -348,7 +337,7 @@ collision_monitor:
     polygons: [FootprintStop, ForwardSlow]
     FootprintStop:
       type: polygon
-      points: "[[1.28, 0.34], [1.28, -0.34], [0.28, -0.34], [0.28, 0.34]]"
+      points: "[[0.68, 0.26], [0.68, -0.26], [0.28, -0.26], [0.28, 0.26]]"
       action_type: stop
       min_points: 4
       visualize: true
@@ -356,7 +345,7 @@ collision_monitor:
       enabled: true
     ForwardSlow:
       type: polygon
-      points: "[[1.50, 0.45], [1.50, -0.45], [1.28, -0.45], [1.28, 0.45]]"
+      points: "[[0.88, 0.32], [0.88, -0.32], [0.68, -0.32], [0.68, 0.32]]"
       action_type: slowdown
       min_points: 4
       slowdown_ratio: 0.45

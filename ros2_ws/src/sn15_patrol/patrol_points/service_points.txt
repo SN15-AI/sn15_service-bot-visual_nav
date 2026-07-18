@@ -1,0 +1,35 @@
+# Service-bot named points.
+# Use RViz Publish Point, read /clicked_point, and update the x/y values here.
+#
+# table_counter supports two behaviors:
+#   patrol: loop through defined points until stopped
+#   service: run selected mode1/mode2/mode3/mode4 trips from /go_to
+#
+# Service modes:
+#   mode1: one table -> counter -> kitchen
+#   mode2: selected tables -> counter -> kitchen
+#   mode3: one table -> kitchen
+#   mode4: selected tables -> kitchen
+#
+# For multiple tables, name them t1, t2, ... t10.
+# The mission uses the contiguous prefix that exists:
+#   t1 -> t2 -> ... -> counter -> kitchen
+#
+# Format:
+#   name x y
+#   name x y yaw_rad
+
+frame_id=map
+loop=false
+mode=table_counter
+home=kitchen
+counter=counter
+
+kitchen 1.71 0.84 0.0
+t1 2.91 -0.329 0.0
+t2 6.05 0.152 0.0
+t3 8.98 0.189 0.0
+t4 9.05 4.59 0.0
+t5 6.05 4.33 0.0
+t6 3.50 3.15 0.0
+counter 1.65 3.96 0.0

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+cd "$(dirname "$0")/.."
+
+RUN_ID="$(date +%Y%m%d_%H%M%S)"
+RUN_DIR="${PWD}/data/runs/obstacle_stop_test/${RUN_ID}"
+mkdir -p "${RUN_DIR}" "${PWD}/data/runs/ros_logs"
+printf '%s\n' "${RUN_DIR}" > /tmp/sn15_last_obstacle_stop_test_run_dir
+
+ROS_DISTRO="${SN15_ROS_DISTRO:-jazzy}"
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
+source ros2_ws/install/setup.bash
+
+export ROS_LOG_DIR="${PWD}/data/runs/ros_logs"
+export DISPLAY="${DISPLAY:-:1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+export XAUTHORITY="${XAUTHORITY:-/run/user/1000/gdm/Xauthority}"
+
+ros2 run tf2_ros static_transform_publisher \
+  --x 0.0 --y 0.0 --z 0.0 --yaw 0.0 \
+  --frame-id odom --child-frame-id base_link \
+  > "${RUN_DIR}/static_odom_base_tf.log" 2>&1 &
+ODOM_TF_PID="$!"
+trap 'kill "${ODOM_TF_PID}" 2>/dev/null || true' EXIT
+
+ros2 launch sn15_bringup sn15_vision_nav.launch.py \
+  use_nav2:=True \
+  use_rviz:=True \
+  rviz_config:="${PWD}/ros2_ws/install/sn15_bringup/share/sn15_bringup/rviz/sn15_sensor_debug.rviz" \
+  real_drive:=False \
+  require_cuda:=False \
+  enable_oak_usb_monitor:=False \
+  enable_visual_slam:=False \
+  safety_enforce_vslam_health:=False \
+  safety_require_map_pose_alignment:=False \
+  drive_startup_delay_s:=0.0 \
+  oak_startup_delay_s:=0.0 \
+  vslam_startup_delay_s:=0.0 \
+  enable_obstacle_stop_logger:=True \
+  obstacle_stop_log_path:="${RUN_DIR}/obstacle_stop.jsonl"

@@ -17,12 +17,13 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from time import monotonic, sleep, time
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image, ImageDraw
+from starlette.concurrency import run_in_threadpool
 
 from sn15_camera.recorder import DatasetRecorder
 from sn15_camera.depthai_source import DepthAICameraSource
@@ -77,7 +78,7 @@ class WebTeleopConfig:
     drive_confirm: str = ""
     survey_root: str = "data/runs/web_surveys"
     run_root: str = "data/runs"
-    canonical_map_dir: str = "maps/vijayawada_office_keepout_mask.yaml"
+    canonical_map_dir: str = "maps/map_56.yaml"
     autonomous_navigation: bool = False
     navigation_confirm: str = ""
     ros_pose_bridge: bool = True
@@ -444,7 +445,7 @@ class LiveVisionState:
         self.vslam_publisher = vslam_publisher
         self._projector = DepthToGridProjector(self.map_config)
         self._static_projector = DepthToGridProjector(replace(self.map_config, inflation_radius_m=0.0))
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._latest_rgb: EncodedView | None = None
@@ -993,7 +994,7 @@ class RosMapPoseBridge:
                     aligned = self._align_odometry_to_map(float(translation.x), float(translation.y), yaw, self._map_frame, self._base_frame)
                     if aligned is not None:
                         self._publish_pose(aligned[0], aligned[1], aligned[2], source="isaac_ros_visual_slam_map")
-                    elif not self._live_pose.status().get("available"):
+                    else:
                         self._publish_pose(
                             float(translation.x),
                             float(translation.y),
@@ -1688,6 +1689,11 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
         survey_recorder=survey_recorder,
         live_pose=live_pose,
     )
+    root_dir = Path.cwd()
+    robot_stack = RobotStackManager(root_dir=root_dir)
+    assignment_stack = RobotStackManager(root_dir=root_dir, launch_script=root_dir / "scripts" / "launch_patrol_assignment_stack")
+    patrol_points = PatrolPointsManager(root_dir=root_dir)
+    service_robot = PatrolServiceManager(enabled_tables_provider=patrol_points.enabled_table_names)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -1702,7 +1708,7 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
             live_vslam.close()
             vision.stop()
 
-    app = FastAPI(title="SN15 Vision Teleop", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="SN15", version="0.1.0", lifespan=lifespan)
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -1725,6 +1731,8 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
                 ),
                 "navigation": navigation.status(),
                 "navigation_preflight": navigation.preflight_status(),
+                "robot_stack": robot_stack.status(),
+                "service_robot": service_robot.status(),
                 "vision": _json_safe_vision(vision.snapshot()),
                 "survey": survey_recorder.status(),
             }
@@ -1917,6 +1925,85 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
     async def navigation_resume() -> JSONResponse:
         return JSONResponse(navigation.resume(), status_code=409)
 
+    @app.get("/api/robot-stack/status")
+    async def robot_stack_status() -> JSONResponse:
+        return JSONResponse(await run_in_threadpool(robot_stack.status, check_graph=True))
+
+    @app.post("/api/robot-stack/start")
+    async def robot_stack_start() -> JSONResponse:
+        return JSONResponse(robot_stack.start())
+
+    @app.post("/api/robot-stack/kill")
+    async def robot_stack_kill() -> JSONResponse:
+        return JSONResponse(robot_stack.kill())
+
+    @app.get("/api/assignment-stack/status")
+    async def assignment_stack_status() -> JSONResponse:
+        return JSONResponse(await run_in_threadpool(assignment_stack.status, check_graph=True))
+
+    @app.post("/api/assignment-stack/start")
+    async def assignment_stack_start() -> JSONResponse:
+        return JSONResponse(assignment_stack.start())
+
+    @app.post("/api/assignment-stack/kill")
+    async def assignment_stack_kill() -> JSONResponse:
+        return JSONResponse(assignment_stack.kill())
+
+    @app.get("/api/service-robot/patrol-points")
+    async def get_service_robot_patrol_points() -> JSONResponse:
+        try:
+            return JSONResponse(patrol_points.load())
+        except (OSError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @app.put("/api/service-robot/patrol-points")
+    async def put_service_robot_patrol_points(payload: dict[str, Any]) -> JSONResponse:
+        try:
+            return JSONResponse(patrol_points.save(payload))
+        except (OSError, TypeError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @app.post("/api/service-robot/patrol-points/reload")
+    async def reload_service_robot_patrol_points() -> JSONResponse:
+        result = patrol_points.reload()
+        return JSONResponse(result, status_code=200 if result.get("state") != "error" else 409)
+
+    @app.get("/api/service-robot/status")
+    async def service_robot_status() -> JSONResponse:
+        return JSONResponse(await run_in_threadpool(service_robot.status, check_graph=True))
+
+    @app.post("/api/service-robot/patrol/start")
+    async def service_robot_patrol_start() -> JSONResponse:
+        return JSONResponse(service_robot.start_patrol())
+
+    @app.post("/api/service-robot/patrol/stop")
+    async def service_robot_patrol_stop() -> JSONResponse:
+        return JSONResponse(service_robot.stop())
+
+    @app.post("/api/service-robot/kitchen")
+    async def service_robot_kitchen() -> JSONResponse:
+        return JSONResponse(service_robot.go_kitchen())
+
+    @app.post("/api/service-robot/counter")
+    async def service_robot_counter() -> JSONResponse:
+        return JSONResponse(service_robot.go_counter())
+
+    @app.post("/api/service-robot/cancel-service-resume-patrol")
+    async def service_robot_cancel_service_resume_patrol() -> JSONResponse:
+        return JSONResponse(service_robot.cancel_service_resume_patrol())
+
+    @app.post("/api/service-robot/service")
+    async def service_robot_service(payload: dict[str, Any]) -> JSONResponse:
+        try:
+            raw_tables = payload.get("tables", [])
+            if isinstance(raw_tables, str):
+                tables = [raw_tables]
+            else:
+                tables = list(raw_tables)
+            return JSONResponse(service_robot.service_mode(str(payload.get("mode", "")), tables))
+        except (TypeError, ValueError) as exc:
+            return JSONResponse({"error": str(exc), **service_robot.status()}, status_code=400)
+
     @app.get("/api/canonical-map/suggested-plan")
     async def suggested_plan() -> JSONResponse:
         try:
@@ -2049,6 +2136,8 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
                             "survey": survey_recorder.status(),
                             "navigation": navigation.status(),
                             "navigation_preflight": navigation.preflight_status(),
+                            "robot_stack": robot_stack.status(),
+                            "service_robot": service_robot.status(),
                             "live_isaac_vslam": vslam_status,
                             "vslam_diagnostics": build_vslam_diagnostics(
                                 vslam=vslam_status,
@@ -2367,6 +2456,678 @@ def _dedupe_strings(items: list[str]) -> list[str]:
     return output
 
 
+def _topic_info_subscription_count(stdout: str) -> int:
+    for line in stdout.splitlines():
+        clean = line.strip()
+        if not clean.lower().startswith("subscription count:"):
+            continue
+        try:
+            return int(clean.split(":", 1)[1].strip())
+        except ValueError:
+            return 0
+    return 0
+
+
+class RobotStackManager:
+    def __init__(
+        self,
+        *,
+        root_dir: Path,
+        launch_script: Path | None = None,
+        command_runner: Any | None = None,
+        process_starter: Any | None = None,
+        process_killer: Any | None = None,
+        process_group_getter: Any | None = None,
+    ) -> None:
+        self.root_dir = root_dir
+        self.launch_script = launch_script or root_dir / "scripts" / "launch_service_robot_stack"
+        self._command_runner = command_runner or subprocess.run
+        self._process_starter = process_starter or subprocess.Popen
+        self._process_killer = process_killer or os.killpg
+        self._process_group_getter = process_group_getter or os.getpgid
+        self._lock = threading.RLock()
+        self._process: subprocess.Popen[Any] | None = None
+        self._status: dict[str, Any] = {
+            "state": "idle",
+            "message": "robot stack has not been launched from the dashboard",
+            "log_path": "",
+            "failure_summary": "",
+            "updated_s": time(),
+        }
+
+    def status(self, *, check_graph: bool = False) -> dict[str, Any]:
+        with self._lock:
+            status = dict(self._status)
+            process = self._process
+            log_path = str(status.get("log_path", "") or "")
+        if process is not None and process.poll() is None:
+            status["state"] = "starting"
+        elif process is not None and process.poll() not in (None, 0) and status.get("state") == "starting":
+            failure_summary = self._summarize_launch_failure(log_path)
+            status["state"] = "error"
+            status["failure_summary"] = failure_summary
+            status["message"] = failure_summary or f"robot stack launcher exited with {process.returncode}"
+            with self._lock:
+                self._status = {**status, "updated_s": time()}
+        if check_graph:
+            status.update(self._graph_status())
+            status["launch_process_running"] = self._launch_process_running()
+            if status.get("patrol_topic_available"):
+                status["state"] = "running"
+                status["message"] = "robot navigation stack is running"
+            elif status["launch_process_running"]:
+                status["state"] = "running"
+                status["message"] = "robot stack launch process is already running"
+            elif status.get("state") in {"idle", "starting"}:
+                latest_log_path = self._last_log_path()
+                failure_summary = self._summarize_launch_failure(latest_log_path)
+                if failure_summary:
+                    status["state"] = "error"
+                    status["message"] = failure_summary
+                    status["failure_summary"] = failure_summary
+                    status["log_path"] = latest_log_path
+                    with self._lock:
+                        self._status = {**status, "updated_s": time()}
+            elif status.get("state") == "running":
+                status["state"] = "idle"
+                status["message"] = "robot navigation stack is not running"
+        return status
+
+    def start(self) -> dict[str, Any]:
+        graph = self._graph_status()
+        if graph.get("patrol_topic_available"):
+            return self._set_status("running", "robot navigation stack is already running", "", extra=graph)
+        if self._launch_process_running():
+            return self._set_status(
+                "running",
+                "robot stack launch process is already running; not starting a duplicate",
+                "",
+                extra={**graph, "launch_process_running": True},
+            )
+        with self._lock:
+            if self._process is not None and self._process.poll() is None:
+                return {**self._status, **graph, "state": "starting", "message": "robot stack launch is already in progress"}
+            if self._process is not None and self._process.poll() not in (None, 0):
+                failure_summary = self._summarize_launch_failure(str(self._status.get("log_path", "") or ""))
+                self._status = {
+                    **self._status,
+                    "state": "error",
+                    "message": failure_summary or f"robot stack launcher exited with {self._process.returncode}",
+                    "failure_summary": failure_summary,
+                    "updated_s": time(),
+                }
+            if not self.launch_script.exists():
+                return self._set_status("error", f"launch script not found: {self.launch_script}", "", extra=graph)
+            log_dir = self.root_dir / "data" / "runs" / "ros_logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / f"service_robot_stack_{int(time())}.log"
+            env = os.environ.copy()
+            env.setdefault("SN15_ROS_DISTRO", "jazzy")
+            env.setdefault("DISPLAY", ":1")
+            env.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+            env.setdefault("XAUTHORITY", "/run/user/1000/gdm/Xauthority")
+            try:
+                log_file = log_path.open("ab")
+                try:
+                    self._process = self._process_starter(
+                        [str(self.launch_script)],
+                        cwd=str(self.root_dir),
+                        env=env,
+                        stdout=log_file,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+                finally:
+                    log_file.close()
+            except Exception as exc:
+                LOGGER.exception("failed to start robot stack")
+                return self._set_status("error", str(exc), str(log_path), extra=graph)
+            return self._set_status("starting", "robot stack launch started; RViz should open from this command", str(log_path), extra=graph)
+
+    def kill(self) -> dict[str, Any]:
+        pids: set[int] = set()
+        with self._lock:
+            process = self._process
+        if process is not None and process.poll() is None:
+            pids.add(int(process.pid))
+        pids.update(self._launch_process_pids())
+
+        killed_groups: list[int] = []
+        errors: list[str] = []
+        for pid in sorted(pids):
+            try:
+                pgid = int(self._process_group_getter(pid))
+                if pgid in killed_groups:
+                    continue
+                self._process_killer(pgid, signal.SIGTERM)
+                killed_groups.append(pgid)
+            except ProcessLookupError:
+                continue
+            except Exception as exc:
+                errors.append(f"{pid}: {exc}")
+
+        if killed_groups:
+            return self._set_status(
+                "idle",
+                f"kill signal sent to robot stack process group(s): {', '.join(str(pgid) for pgid in killed_groups)}",
+                self._last_log_path(),
+                extra={"killed_process_groups": killed_groups, "errors": errors},
+            )
+        if errors:
+            return self._set_status("error", f"failed to kill robot stack: {'; '.join(errors)}", self._last_log_path(), extra={"errors": errors})
+        return self._set_status("idle", "robot stack is not running", self._last_log_path(), extra={"killed_process_groups": []})
+
+    def _graph_status(self) -> dict[str, Any]:
+        topic = "/sn15_patrol_mission/go_to"
+        return self._topic_subscription_status(topic, key="patrol_topic_available", ready_message="patrol command topic has a subscriber")
+
+    def _topic_subscription_status(self, topic: str, *, key: str, ready_message: str) -> dict[str, Any]:
+        last_message = ""
+        for attempt in range(3):
+            try:
+                result = self._command_runner(
+                    ["ros2", "topic", "info", topic, "--verbose"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                )
+            except Exception as exc:
+                last_message = str(exc)
+            else:
+                stdout = str(getattr(result, "stdout", "") or "")
+                stderr = str(getattr(result, "stderr", "") or "")
+                if int(getattr(result, "returncode", 1)) == 0 and _topic_info_subscription_count(stdout) > 0:
+                    return {key: True, "graph_message": ready_message}
+                last_message = stderr.strip() or stdout.strip() or "patrol command topic has no subscriber"
+            if attempt < 2:
+                sleep(0.25)
+        return {key: False, "graph_message": last_message}
+
+    def _launch_process_running(self) -> bool:
+        return bool(self._launch_process_pids())
+
+    def _launch_process_pids(self) -> list[int]:
+        try:
+            result = self._command_runner(["pgrep", "-f", "sn15_vision_nav.launch.py"], capture_output=True, text=True, timeout=3.0)
+        except Exception:
+            return []
+        if int(getattr(result, "returncode", 1)) != 0:
+            return []
+        pids: list[int] = []
+        for line in str(getattr(result, "stdout", "") or "").splitlines():
+            try:
+                pids.append(int(line.strip()))
+            except ValueError:
+                continue
+        return pids
+
+    def _last_log_path(self) -> str:
+        with self._lock:
+            log_path = str(self._status.get("log_path", "") or "")
+        if log_path:
+            return log_path
+        log_dir = self.root_dir / "data" / "runs" / "ros_logs"
+        try:
+            latest = max(log_dir.glob("service_robot_stack_*.log"), key=lambda path: path.stat().st_mtime)
+        except (OSError, ValueError):
+            return ""
+        return str(latest)
+
+    def _summarize_launch_failure(self, log_path: str) -> str:
+        if not log_path:
+            return ""
+        path = Path(log_path)
+        if not path.exists():
+            return ""
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return ""
+        for line in reversed(lines[-240:]):
+            clean = line.strip()
+            if "No Canalyst-II USB device found" in clean:
+                return "Robot stack failed: CANalyst-II USB adapter is not detected. Check the adapter USB cable/power, then start the stack again."
+        for line in reversed(lines[-240:]):
+            clean = line.strip()
+            if not clean:
+                continue
+            if "sn15_drive_bridge startup/runtime failed" in clean:
+                return f"Robot stack failed: {clean}"
+            if "process has died" in clean and "sn15_drive_bridge" in clean:
+                return "Robot stack failed: drive bridge process exited. Check the launch log for the hardware error."
+            if "[ERROR]" in clean and "process has died" in clean:
+                return f"Robot stack failed: {clean}"
+        return ""
+
+    def _set_status(self, state: str, message: str, log_path: str, *, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        with self._lock:
+            self._status = {
+                "state": state,
+                "message": message,
+                "log_path": log_path,
+                "failure_summary": "",
+                "updated_s": time(),
+            }
+            return {**self._status, **(extra or {})}
+
+
+class PatrolPointsManager:
+    TABLE_NAMES = tuple(f"t{index}" for index in range(1, 11))
+    REQUIRED_NAMES = ("kitchen", "counter")
+
+    def __init__(
+        self,
+        *,
+        root_dir: Path,
+        points_path: Path | None = None,
+        command_runner: Any | None = None,
+    ) -> None:
+        self.root_dir = root_dir
+        self.points_path = points_path or root_dir / "ros2_ws" / "src" / "sn15_patrol" / "patrol_points" / "service_points.txt"
+        self.installed_points_path = (
+            root_dir / "ros2_ws" / "install" / "sn15_patrol" / "share" / "sn15_patrol" / "patrol_points" / "service_points.txt"
+        )
+        self._command_runner = command_runner or subprocess.run
+
+    def load(self) -> dict[str, Any]:
+        metadata: dict[str, str] = {
+            "frame_id": "map",
+            "loop": "false",
+            "mode": "table_counter",
+            "home": "kitchen",
+            "counter": "counter",
+        }
+        points: dict[str, dict[str, Any]] = {}
+        if self.points_path.exists():
+            for line in self.points_path.read_text(encoding="utf-8").splitlines():
+                clean = line.split("#", 1)[0].strip()
+                if not clean:
+                    continue
+                if "=" in clean:
+                    key, value = clean.split("=", 1)
+                    metadata[key.strip()] = value.strip()
+                    continue
+                tokens = clean.split()
+                if len(tokens) not in (3, 4):
+                    continue
+                name = self._normalize_point_name(tokens[0])
+                if name is None:
+                    continue
+                points[name] = {
+                    "name": name,
+                    "x_m": float(tokens[1]),
+                    "y_m": float(tokens[2]),
+                    "yaw_rad": float(tokens[3]) if len(tokens) == 4 else 0.0,
+                    "enabled": True,
+                }
+        return {
+            "path": str(self.points_path),
+            "frame_id": metadata.get("frame_id", "map"),
+            "loop": metadata.get("loop", "false").lower() == "true",
+            "mode": metadata.get("mode", "table_counter"),
+            "home": metadata.get("home", "kitchen"),
+            "counter": metadata.get("counter", "counter"),
+            "points": self._ordered_points(points),
+        }
+
+    def enabled_table_names(self) -> tuple[str, ...]:
+        points = self.load().get("points", [])
+        enabled: list[str] = []
+        for point in points:
+            if not isinstance(point, dict):
+                continue
+            name = str(point.get("name", ""))
+            if name in self.TABLE_NAMES and bool(point.get("enabled")):
+                enabled.append(name)
+        return tuple(enabled)
+
+    def save(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raw_points = payload.get("points")
+        if not isinstance(raw_points, list):
+            raise ValueError("points must be a list")
+        points: dict[str, dict[str, Any]] = {}
+        for raw_point in raw_points:
+            if not isinstance(raw_point, dict):
+                raise ValueError("each point must be an object")
+            name = self._normalize_point_name(str(raw_point.get("name", "")))
+            if name is None:
+                raise ValueError(f"unsupported point name: {raw_point.get('name', '')}")
+            enabled = bool(raw_point.get("enabled", name in self.REQUIRED_NAMES))
+            if name in self.REQUIRED_NAMES:
+                enabled = True
+            if not enabled:
+                points[name] = {"name": name, "enabled": False}
+                continue
+            points[name] = {
+                "name": name,
+                "x_m": self._number(raw_point, "x_m", "x"),
+                "y_m": self._number(raw_point, "y_m", "y"),
+                "yaw_rad": self._number(raw_point, "yaw_rad", "yaw", default=0.0),
+                "enabled": True,
+            }
+
+        for name in self.REQUIRED_NAMES:
+            if not points.get(name, {}).get("enabled"):
+                raise ValueError(f"{name} point is required")
+        enabled_tables = [index for index, name in enumerate(self.TABLE_NAMES, start=1) if points.get(name, {}).get("enabled")]
+        if not enabled_tables:
+            raise ValueError("at least t1 is required")
+        missing = [index for index in range(1, max(enabled_tables) + 1) if index not in enabled_tables]
+        if missing:
+            names = ", ".join(f"t{index}" for index in missing)
+            raise ValueError(f"table points must be contiguous from t1; missing: {names}")
+
+        text = self._format_points_file(points)
+        saved_paths: list[str] = []
+        for path in self._save_paths():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            saved_paths.append(str(path))
+        return {"saved": True, "paths": saved_paths, **self.load()}
+
+    def reload(self) -> dict[str, Any]:
+        try:
+            result = self._command_runner(
+                ["ros2", "service", "call", "/sn15_patrol_mission/reload", "std_srvs/srv/Trigger", "{}"],
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+            )
+        except FileNotFoundError:
+            return {"state": "error", "message": "ros2 command was not found; start the web server from a sourced ROS environment"}
+        except subprocess.TimeoutExpired:
+            return {"state": "error", "message": "timed out calling patrol reload service"}
+        stdout = str(getattr(result, "stdout", "") or "").strip()
+        stderr = str(getattr(result, "stderr", "") or "").strip()
+        if int(getattr(result, "returncode", 1)) != 0:
+            return {"state": "error", "message": stderr or stdout or f"reload exited with {result.returncode}"}
+        return {"state": "active", "message": stdout or "patrol points reload requested"}
+
+    def _ordered_points(self, points: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+        ordered: list[dict[str, Any]] = []
+        for name in (*self.REQUIRED_NAMES, *self.TABLE_NAMES):
+            point = dict(points.get(name, {"name": name, "enabled": name in self.REQUIRED_NAMES}))
+            point.setdefault("x_m", None)
+            point.setdefault("y_m", None)
+            point.setdefault("yaw_rad", 0.0)
+            point.setdefault("enabled", name in self.REQUIRED_NAMES)
+            ordered.append(point)
+        return ordered
+
+    def _format_points_file(self, points: dict[str, dict[str, Any]]) -> str:
+        lines = [
+            "# Service-bot named points.",
+            "# Update these from the web interface or RViz.",
+            "# Tables use contiguous names t1, t2, ... t10.",
+            "",
+            "frame_id=map",
+            "loop=false",
+            "mode=table_counter",
+            "home=kitchen",
+            "counter=counter",
+            "",
+        ]
+        for name in ("kitchen", *self.TABLE_NAMES, "counter"):
+            point = points.get(name)
+            if not point or not point.get("enabled"):
+                continue
+            lines.append(f"{name} {point['x_m']:.3f} {point['y_m']:.3f} {point['yaw_rad']:.6f}")
+        return "\n".join(lines) + "\n"
+
+    def _save_paths(self) -> tuple[Path, ...]:
+        if self.installed_points_path.exists() and self.installed_points_path != self.points_path:
+            return (self.points_path, self.installed_points_path)
+        return (self.points_path,)
+
+    def _normalize_point_name(self, name: str) -> str | None:
+        normalized = name.strip().lower().replace(" ", "")
+        if normalized in self.REQUIRED_NAMES:
+            return normalized
+        if normalized == "table":
+            return "t1"
+        if normalized.startswith("table") and normalized.removeprefix("table").isdigit():
+            index = int(normalized.removeprefix("table"))
+            return f"t{index}" if 1 <= index <= len(self.TABLE_NAMES) else None
+        if normalized.startswith("t") and normalized.removeprefix("t").isdigit():
+            index = int(normalized.removeprefix("t"))
+            return normalized if 1 <= index <= len(self.TABLE_NAMES) else None
+        return None
+
+    def _number(self, raw_point: dict[str, Any], primary: str, alias: str, *, default: float | None = None) -> float:
+        value = raw_point.get(primary, raw_point.get(alias, default))
+        if value is None or value == "":
+            if default is not None:
+                return default
+            raise ValueError(f"{raw_point.get('name', 'point')} needs {primary}")
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"{raw_point.get('name', 'point')} {primary} must be finite")
+        return number
+
+
+class PatrolServiceManager:
+    VALID_SERVICE_MODES = {"mode1", "mode2", "mode3", "mode4"}
+    VALID_DIRECT_TARGETS = {"patrol", "stop", "kitchen", "counter", "table", "t1"}
+    MAX_TABLES = 10
+
+    def __init__(
+        self,
+        *,
+        topic: str = "/sn15_patrol_mission/go_to",
+        state_topic: str = "/sn15_patrol_mission/state",
+        message_type: str = "std_msgs/msg/String",
+        command_runner: Any | None = None,
+        enabled_tables_provider: Callable[[], tuple[str, ...] | list[str] | set[str]] | None = None,
+    ) -> None:
+        self.topic = topic
+        self.state_topic = state_topic
+        self.message_type = message_type
+        self._command_runner = command_runner or subprocess.run
+        self._enabled_tables_provider = enabled_tables_provider
+        self._lock = threading.Lock()
+        self._status: dict[str, Any] = {
+            "state": "idle",
+            "message": "service robot bridge is ready",
+            "topic": self.topic,
+            "last_command": "",
+            "last_flow": "",
+            "updated_s": time(),
+        }
+
+    def status(self, *, check_graph: bool = False) -> dict[str, Any]:
+        with self._lock:
+            status = dict(self._status)
+        if check_graph:
+            graph = self._topic_graph_status()
+            status.update(graph)
+            graph_message = str(graph.get("graph_message", "") or "")
+            if graph.get("topic_available") or self.state_topic in graph_message:
+                status.update(self._latest_mission_state())
+        return status
+
+    def start_patrol(self) -> dict[str, Any]:
+        return self.publish("patrol", flow="patrol")
+
+    def stop(self) -> dict[str, Any]:
+        return self.publish("stop", flow="stop")
+
+    def go_kitchen(self) -> dict[str, Any]:
+        return self.publish("kitchen", flow="service_wait_kitchen")
+
+    def go_counter(self) -> dict[str, Any]:
+        return self.publish("counter", flow="service_counter")
+
+    def cancel_service_resume_patrol(self) -> dict[str, Any]:
+        stopped = self.publish("stop", flow="cancel_service")
+        if stopped.get("state") == "error":
+            return stopped
+        sleep(0.25)
+        return self.publish("patrol", flow="patrol")
+
+    def service_mode(self, mode: str, tables: list[str]) -> dict[str, Any]:
+        normalized_mode = mode.strip().lower()
+        normalized_tables = self._validate_service_selection(normalized_mode, tables)
+        command = f"{normalized_mode}:{','.join(normalized_tables)}"
+        return self.publish(command, flow=normalized_mode)
+
+    def publish(self, command: str, *, flow: str) -> dict[str, Any]:
+        normalized = self._validate_command(command)
+        args = [
+            "ros2",
+            "topic",
+            "pub",
+            "--once",
+            self.topic,
+            self.message_type,
+            json.dumps({"data": normalized}),
+        ]
+        try:
+            result = self._command_runner(args, capture_output=True, text=True, timeout=8.0)
+        except FileNotFoundError:
+            return self._set_status(
+                "error",
+                "ros2 command was not found; start the web server from a sourced ROS environment",
+                normalized,
+                flow,
+            )
+        except subprocess.TimeoutExpired:
+            return self._set_status("error", f"timed out publishing {normalized}", normalized, flow)
+        except Exception as exc:  # pragma: no cover - integration guard
+            LOGGER.exception("service robot command failed")
+            return self._set_status("error", str(exc), normalized, flow)
+
+        stdout = str(getattr(result, "stdout", "") or "").strip()
+        stderr = str(getattr(result, "stderr", "") or "").strip()
+        if int(getattr(result, "returncode", 1)) != 0:
+            message = stderr or stdout or f"ros2 topic pub exited with {result.returncode}"
+            return self._set_status("error", message, normalized, flow)
+        message = stdout.splitlines()[-1] if stdout else f"published {normalized}"
+        return self._set_status("active", message, normalized, flow)
+
+    def _topic_graph_status(self) -> dict[str, Any]:
+        last_message = ""
+        for attempt in range(3):
+            try:
+                result = self._command_runner(
+                    ["ros2", "topic", "info", self.topic, "--verbose"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                )
+            except Exception as exc:
+                last_message = str(exc)
+            else:
+                stdout = str(getattr(result, "stdout", "") or "")
+                stderr = str(getattr(result, "stderr", "") or "")
+                if int(getattr(result, "returncode", 1)) == 0 and _topic_info_subscription_count(stdout) > 0:
+                    return {"topic_available": True, "graph_message": "topic subscriber is visible"}
+                last_message = stderr.strip() or stdout.strip() or "topic subscriber is not visible"
+            if attempt < 2:
+                sleep(0.25)
+        return {"topic_available": False, "graph_message": last_message}
+
+    def _latest_mission_state(self) -> dict[str, Any]:
+        try:
+            result = self._command_runner(
+                ["ros2", "topic", "echo", "--once", self.state_topic, "std_msgs/msg/String", "--field", "data"],
+                capture_output=True,
+                text=True,
+                timeout=4.0,
+            )
+        except subprocess.TimeoutExpired:
+            return {"mission_state_available": False, "mission_state_message": f"timed out waiting for {self.state_topic}"}
+        except Exception as exc:
+            return {"mission_state_available": False, "mission_state_message": str(exc)}
+        stdout = str(getattr(result, "stdout", "") or "")
+        stderr = str(getattr(result, "stderr", "") or "").strip()
+        if int(getattr(result, "returncode", 1)) != 0:
+            return {"mission_state_available": False, "mission_state_message": stderr or stdout.strip() or f"state echo exited with {result.returncode}"}
+        for line in stdout.splitlines():
+            clean = line.strip().strip("'")
+            if not clean.startswith("{"):
+                continue
+            try:
+                return {"mission_state_available": True, "mission_state": json.loads(clean)}
+            except json.JSONDecodeError as exc:
+                return {"mission_state_available": False, "mission_state_message": f"invalid mission state JSON: {exc}"}
+        return {"mission_state_available": False, "mission_state_message": "mission state message was empty"}
+
+    def _set_status(self, state: str, message: str, command: str, flow: str, *, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        with self._lock:
+            self._status = {
+                "state": state,
+                "message": message,
+                "topic": self.topic,
+                "last_command": command,
+                "last_flow": flow,
+                "updated_s": time(),
+            }
+            return {**self._status, **(extra or {})}
+
+    def _validate_command(self, command: str) -> str:
+        normalized = command.strip().lower().replace(" ", "")
+        if not normalized:
+            raise ValueError("service robot command is required")
+        if normalized in self.VALID_DIRECT_TARGETS:
+            if normalized in {"table", "t1"}:
+                return self._validate_table_enabled(self._normalize_table_name(normalized))
+            return normalized
+        if self._is_table_name(normalized):
+            return self._validate_table_enabled(self._normalize_table_name(normalized))
+        if ":" in normalized:
+            mode, raw_tables = normalized.split(":", 1)
+            tables = [item for item in raw_tables.split(",") if item]
+            valid_tables = self._validate_service_selection(mode, tables)
+            return f"{mode}:{','.join(valid_tables)}"
+        raise ValueError(f"unsupported service robot command: {command}")
+
+    def _validate_service_selection(self, mode: str, tables: list[str]) -> list[str]:
+        if mode not in self.VALID_SERVICE_MODES:
+            raise ValueError(f"unsupported service mode: {mode}")
+        normalized = [self._normalize_table_name(item) for item in tables]
+        normalized = _dedupe_strings(normalized)
+        if not normalized:
+            raise ValueError("select at least one table")
+        enabled_tables = self._enabled_tables()
+        if enabled_tables is not None:
+            disabled = [table for table in normalized if table not in enabled_tables]
+            if disabled:
+                raise ValueError(f"table point is not enabled: {', '.join(disabled)}")
+        if mode in {"mode1", "mode3"} and len(normalized) != 1:
+            raise ValueError(f"{mode} accepts exactly one table")
+        return normalized
+
+    def _validate_table_enabled(self, table: str) -> str:
+        enabled_tables = self._enabled_tables()
+        if enabled_tables is not None and table not in enabled_tables:
+            raise ValueError(f"table point is not enabled: {table}")
+        return table
+
+    def _enabled_tables(self) -> set[str] | None:
+        if self._enabled_tables_provider is None:
+            return None
+        return {self._normalize_table_name(table) for table in self._enabled_tables_provider()}
+
+    def _normalize_table_name(self, value: str) -> str:
+        table = str(value).strip().lower().replace(" ", "")
+        if table == "table":
+            return "t1"
+        if not self._is_table_name(table):
+            raise ValueError(f"invalid table: {value}")
+        if table.startswith("table"):
+            return f"t{int(table.removeprefix('table'))}"
+        return table
+
+    def _is_table_name(self, value: str) -> bool:
+        if value.startswith("table"):
+            suffix = value.removeprefix("table")
+        elif value.startswith("t"):
+            suffix = value.removeprefix("t")
+        else:
+            return False
+        return suffix.isdigit() and 1 <= int(suffix) <= self.MAX_TABLES
+
+
 def _map_point_from_request(payload: dict[str, Any], metadata: dict[str, Any]) -> MapPoint:
     if "x_m" in payload and "y_m" in payload:
         return MapPoint(x_m=float(payload["x_m"]), y_m=float(payload["y_m"]))
@@ -2481,7 +3242,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--drive-confirm", default="")
     parser.add_argument("--survey-root", default="data/runs/web_surveys")
     parser.add_argument("--run-root", default="data/runs")
-    parser.add_argument("--canonical-map-dir", default="maps/vijayawada_office_keepout_mask.yaml")
+    parser.add_argument("--canonical-map-dir", default="maps/map_56.yaml")
     parser.add_argument("--enable-autonomous-navigation", dest="autonomous_navigation", action="store_true")
     parser.add_argument("--navigation-confirm", default="")
     parser.add_argument("--disable-ros-pose-bridge", dest="ros_pose_bridge", action="store_false")

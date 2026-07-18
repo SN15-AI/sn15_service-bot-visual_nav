@@ -30,6 +30,14 @@ class UltrasonicSerialBridgeCoreTests(TestCase):
             (0.51, 0.52, 0.53, 0.54, 0.55),
         )
 
+    def test_uses_configured_sensor_count_when_line_has_extra_ranges(self) -> None:
+        config = UltrasonicSerialConfig(sensor_names=("back_left", "middle_back", "back_right"))
+
+        self.assertEqual(
+            parse_ultrasonic_csv_line("0.51,0.52,0.53,0.54,0.55\r\n", config=config),
+            (0.51, 0.52, 0.53),
+        )
+
     def test_rejects_invalid_sensor_names(self) -> None:
         with self.assertRaises(ValueError):
             UltrasonicSerialConfig(sensor_names=()).validate()

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>SN15 Teleop</title>
+    <title>SN15</title>
     <style>
       :root {
         color-scheme: dark;
@@ -34,6 +34,7 @@
       }
 
       button {
+        position: relative;
         border: 1px solid var(--line);
         border-radius: 6px;
         background: var(--panel-2);
@@ -42,10 +43,68 @@
         padding: 0 14px;
         font: inherit;
         cursor: pointer;
+        transition:
+          transform 90ms ease,
+          border-color 140ms ease,
+          background 140ms ease,
+          box-shadow 140ms ease,
+          color 140ms ease,
+          opacity 140ms ease;
+      }
+
+      button:hover:not(:disabled) {
+        border-color: #5d7183;
+        box-shadow: 0 0 0 1px rgba(77, 163, 255, 0.18) inset;
       }
 
       button:active {
-        transform: translateY(1px);
+        transform: translateY(2px) scale(0.985);
+        box-shadow: 0 0 0 2px rgba(77, 163, 255, 0.28) inset;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      button:disabled {
+        cursor: wait;
+        opacity: 0.72;
+      }
+
+      button[data-busy="true"] {
+        color: transparent;
+        pointer-events: none;
+      }
+
+      button[data-busy="true"]::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 16px;
+        height: 16px;
+        margin: -8px 0 0 -8px;
+        border: 2px solid rgba(238, 243, 245, 0.28);
+        border-top-color: var(--text);
+        border-radius: 999px;
+        animation: button-spin 700ms linear infinite;
+      }
+
+      button.action-ok {
+        border-color: var(--ok) !important;
+        box-shadow: 0 0 0 2px rgba(55, 178, 108, 0.28) inset;
+      }
+
+      button.action-error {
+        border-color: var(--danger) !important;
+        box-shadow: 0 0 0 2px rgba(217, 75, 75, 0.28) inset;
+      }
+
+      @keyframes button-spin {
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       .app {
@@ -177,6 +236,354 @@
         grid-template-columns: 280px minmax(0, 1fr) 300px;
         gap: 12px;
         min-height: 0;
+      }
+
+      main.service-mode {
+        grid-template-columns: 1fr;
+        overflow: hidden;
+      }
+
+      main.service-mode .view,
+      main.service-mode .side,
+      main.service-mode .maps-page,
+      main.service-mode .editor-page {
+        display: none;
+      }
+
+      .service-page {
+        display: none;
+        min-height: 0;
+      }
+
+      main.service-mode .service-page {
+        display: grid;
+        grid-template-columns: 238px minmax(0, 1fr);
+        gap: 12px;
+        min-height: 0;
+      }
+
+      .service-sidebar,
+      .service-workspace {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .service-sidebar {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+        overflow-y: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #0b1014;
+        padding: 12px;
+      }
+
+      .brand-lockup {
+        display: grid;
+        gap: 2px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .brand-lockup span {
+        color: var(--current);
+        font-size: 12px;
+        font-weight: 900;
+        text-transform: uppercase;
+      }
+
+      .brand-lockup strong {
+        font-size: 18px;
+      }
+
+      .service-nav-button {
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr);
+        align-items: center;
+        gap: 8px;
+        min-height: 46px;
+        text-align: left;
+        background: #111820;
+      }
+
+      .service-nav-button.active {
+        border-color: var(--current);
+        background: #102618;
+        color: #dff8e9;
+      }
+
+      .service-icon {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--current);
+        font-size: 12px;
+        font-weight: 900;
+      }
+
+      .service-workspace {
+        display: grid;
+        overflow-y: auto;
+      }
+
+      .service-mode-view {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+      }
+
+      .service-mode-view.hidden {
+        display: none;
+      }
+
+      .terminal-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #0b1014;
+      }
+
+      .terminal-title small {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .terminal-title strong {
+        display: block;
+        font-size: 22px;
+      }
+
+      .service-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .service-panel {
+        display: grid;
+        gap: 10px;
+        align-content: start;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      .mode-grid,
+      .table-grid {
+        display: grid;
+        gap: 8px;
+      }
+
+      .mode-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .table-grid {
+        grid-template-columns: repeat(5, minmax(48px, 1fr));
+      }
+
+      .patrol-point-table {
+        display: grid;
+        gap: 6px;
+      }
+
+      .patrol-point-row {
+        display: grid;
+        grid-template-columns: 32px minmax(76px, 0.8fr) repeat(3, minmax(70px, 1fr)) minmax(90px, 0.8fr);
+        gap: 6px;
+        align-items: center;
+      }
+
+      .patrol-point-row.header {
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+      }
+
+      .patrol-point-row input[type="number"] {
+        width: 100%;
+        min-width: 0;
+        padding: 9px 8px;
+      }
+
+      .patrol-point-row input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+      }
+
+      .mode-card,
+      .table-button {
+        min-height: 48px;
+        background: #111820;
+        text-align: left;
+      }
+
+      .mode-card.active,
+      .table-button.active {
+        border-color: var(--current);
+        background: #102618;
+        color: #dff8e9;
+      }
+
+      .mode-card span {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+      }
+
+      .service-actions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .service-actions .ok {
+        background: #173723;
+        border-color: #2d7f52;
+      }
+
+      .service-actions .warn {
+        background: #3d2b12;
+        border-color: #855f1d;
+      }
+
+      .service-actions .danger {
+        background: #402126;
+        border-color: #78343c;
+      }
+
+      .toolbar-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+
+      .toolbar-buttons .ok {
+        background: #173723;
+        border-color: #2d7f52;
+      }
+
+      .toolbar-buttons .danger {
+        background: #402126;
+        border-color: #78343c;
+      }
+
+      .flow-steps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .step-chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 30px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: #10161d;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .command-log {
+        min-height: 54px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #05080a;
+        color: #cfe8d8;
+        overflow-wrap: anywhere;
+      }
+
+      .command-log.warn {
+        border-color: rgba(225, 164, 59, 0.65);
+        background: rgba(225, 164, 59, 0.08);
+        color: #f5d08a;
+      }
+
+      .command-log.danger {
+        border-color: rgba(217, 75, 75, 0.7);
+        background: rgba(217, 75, 75, 0.08);
+        color: #ffb4b4;
+      }
+
+      .activity-card {
+        display: grid;
+        gap: 8px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #0b1117;
+      }
+
+      .activity-card.warn {
+        border-color: rgba(225, 164, 59, 0.7);
+        background: rgba(225, 164, 59, 0.08);
+      }
+
+      .activity-card.danger {
+        border-color: rgba(217, 75, 75, 0.78);
+        background: rgba(217, 75, 75, 0.1);
+      }
+
+      .activity-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .activity-row strong {
+        font-size: 15px;
+      }
+
+      .activity-timer {
+        font-variant-numeric: tabular-nums;
+        color: var(--current);
+      }
+
+      .activity-progress {
+        height: 8px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #05080a;
+        border: 1px solid #22303b;
+      }
+
+      .activity-progress span {
+        display: block;
+        width: 0%;
+        height: 100%;
+        background: var(--current);
+        transition: width 250ms ease;
+      }
+
+      .activity-detail {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .step-chip.current {
+        border-color: var(--current);
+        color: #dff8e9;
+        background: #102618;
       }
 
       .editor-tools,
@@ -754,6 +1161,15 @@
           min-height: 900px;
         }
 
+        main.service-mode {
+          overflow: visible;
+        }
+
+        main.service-mode .service-page,
+        .service-grid {
+          grid-template-columns: 1fr;
+        }
+
         .map-editor-frame {
           min-height: 560px;
         }
@@ -772,19 +1188,17 @@
   <body>
     <div class="app">
       <header>
-        <h1>SN15 Vision Teleop</h1>
+        <h1>SN15</h1>
         <div class="header-actions">
           <div class="tabs" role="tablist" aria-label="Primary views">
-            <button id="tab-teleop" class="tab active" role="tab">Teleop</button>
-            <button id="tab-editor" class="tab" role="tab">Map Editor</button>
+            <button id="tab-service" class="tab active" role="tab">Service Bot</button>
             <button id="tab-maps" class="tab" role="tab">Maps</button>
           </div>
           <button id="toggle-side" class="icon-button" title="Toggle map and controls panel" aria-label="Toggle map and controls panel">◧</button>
-          <span id="drive-pill" class="pill">drive</span>
-          <span id="vision-pill" class="pill">vision</span>
+          <span id="alive-pill" class="pill danger">disconnected</span>
         </div>
       </header>
-      <main id="main">
+      <main id="main" class="service-mode">
         <section class="view">
           <div class="label-row">
             <strong>Live camera</strong>
@@ -855,11 +1269,14 @@
         </aside>
         <section class="maps-page">
           <div class="label-row">
-            <strong>Static Floor Map</strong>
-            <button id="refresh-maps">Refresh</button>
+            <strong>Existing Navigation Map</strong>
+            <div class="toolbar-buttons">
+              <button class="ok" id="btn-map-start-stack">Start Stack</button>
+              <button class="danger" id="btn-map-kill-stack">Kill Stack</button>
+              <button id="refresh-maps">Refresh</button>
+            </div>
           </div>
-          <div id="canonical-summary" class="current-map-panel current-map-empty">No static map loaded yet.</div>
-          <div id="maps-grid" class="maps-grid"></div>
+          <div id="canonical-summary" class="current-map-panel current-map-empty">No navigation map loaded yet.</div>
         </section>
         <section class="editor-page">
           <aside class="editor-tools">
@@ -977,10 +1394,201 @@
             </section>
           </aside>
         </section>
+        <section class="service-page" aria-label="Service robot operations">
+          <aside class="service-sidebar">
+            <div class="brand-lockup">
+              <span>SN15 AI & Robotics</span>
+              <strong>Service Bot</strong>
+            </div>
+            <button id="service-nav-service" class="service-nav-button active">
+              <span class="service-icon">S</span>
+              <span>Service</span>
+            </button>
+            <button id="service-nav-assign" class="service-nav-button">
+              <span class="service-icon">A</span>
+              <span>Assign Patrol Points</span>
+            </button>
+            <button id="service-nav-patrol" class="service-nav-button">
+              <span class="service-icon">P</span>
+              <span>Patrolling</span>
+            </button>
+            <section class="panel">
+              <div class="label-row">
+                <strong>Robot State</strong>
+                <span id="service-state">idle</span>
+              </div>
+              <div class="metrics">
+                <div class="metric"><span>Last command</span><strong id="service-last-command">n/a</strong></div>
+                <div class="metric"><span>Flow</span><strong id="service-last-flow">n/a</strong></div>
+                <div class="metric"><span>ROS topic</span><strong id="service-topic">/sn15_patrol_mission/go_to</strong></div>
+                <div class="metric"><span>Graph</span><strong id="service-topic-available">unchecked</strong></div>
+              </div>
+            </section>
+          </aside>
+          <section class="service-workspace">
+            <div id="service-patrol-view" class="service-mode-view hidden">
+              <div class="terminal-title">
+                <div>
+                  <small>Patrol Behaviour</small>
+                  <strong>Kitchen standby and loop patrol</strong>
+                </div>
+                <span id="patrol-pill" class="pill">ready</span>
+              </div>
+              <div class="service-grid">
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Patrolling</strong>
+                    <span>continuous</span>
+                  </div>
+                  <div class="service-actions">
+                    <button class="ok" id="btn-patrol-start">Start Patrol</button>
+                    <button class="danger" id="btn-patrol-stop">Stop</button>
+                    <button id="btn-patrol-kitchen">Kitchen</button>
+                  </div>
+                  <div class="flow-steps">
+                    <span class="step-chip">patrol points</span>
+                    <span class="step-chip">loop</span>
+                    <span class="step-chip">service interrupt</span>
+                    <span class="step-chip">resume patrol</span>
+                  </div>
+                </section>
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Command Log</strong>
+                    <button id="btn-service-refresh">Refresh</button>
+                  </div>
+                  <div id="service-message" class="command-log">No command sent yet.</div>
+                </section>
+              </div>
+            </div>
+            <div id="service-service-view" class="service-mode-view">
+              <div class="terminal-title">
+                <div>
+                  <small>Service Behaviour</small>
+                  <strong>Mode dispatch</strong>
+                </div>
+                <span id="service-mode-pill" class="pill">mode1</span>
+              </div>
+              <div class="service-grid">
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Robot Stack</strong>
+                    <span id="service-stack-state">idle</span>
+                  </div>
+                  <div class="service-actions">
+                    <button class="ok" id="btn-service-start-stack">Start Robot Stack</button>
+                    <button class="danger" id="btn-service-kill-stack">Kill Stack</button>
+                    <button id="btn-service-stack-refresh">Refresh</button>
+                  </div>
+                  <div class="metrics">
+                    <div class="metric"><span>Patrol topic</span><strong id="service-stack-topic">unchecked</strong></div>
+                    <div class="metric"><span>Launch log</span><strong id="service-stack-log">n/a</strong></div>
+                  </div>
+                  <div id="service-stack-message" class="command-log">Start the stack first if ROS nodes or RViz are not running.</div>
+                </section>
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Service Modes</strong>
+                    <span id="service-flow-label">t1 -> counter -> kitchen</span>
+                  </div>
+                  <div class="mode-grid">
+                    <button class="mode-card active" data-service-mode="mode1">Mode 1<span>t1 -> counter -> kitchen</span></button>
+                    <button class="mode-card" data-service-mode="mode2">Mode 2<span>t1-t10 -> counter -> kitchen</span></button>
+                    <button class="mode-card" data-service-mode="mode3">Mode 3<span>t1 -> kitchen</span></button>
+                    <button class="mode-card" data-service-mode="mode4">Mode 4<span>t1-t10 -> kitchen</span></button>
+                  </div>
+                </section>
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Tables</strong>
+                    <span id="service-selected-tables">t1</span>
+                  </div>
+                  <div id="service-table-grid" class="table-grid"></div>
+                </section>
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Dispatch</strong>
+                    <span>ROS command</span>
+                  </div>
+                  <div class="service-actions">
+                    <button class="ok" id="btn-service-dispatch">Start Service</button>
+                    <button id="btn-service-kitchen">Kitchen</button>
+                    <button id="btn-service-counter">Counter</button>
+                    <button class="ok" id="btn-service-patrol">Patrol</button>
+                    <button class="warn" id="btn-service-cancel-patrol">Cancel + Patrol</button>
+                    <button class="danger" id="btn-service-stop">Stop</button>
+                  </div>
+                </section>
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Active Flow</strong>
+                    <span id="service-command-preview">mode1:t1</span>
+                  </div>
+                  <div id="service-flow-steps" class="flow-steps"></div>
+                  <div class="activity-card" id="service-activity-card">
+                    <div class="activity-row">
+                      <strong id="service-activity-title">Waiting in kitchen</strong>
+                      <span class="activity-timer" id="service-activity-timer">--:--</span>
+                    </div>
+                    <div class="activity-progress"><span id="service-activity-progress"></span></div>
+                    <div class="activity-detail" id="service-activity-detail">Select a mode and table, then press Start Service.</div>
+                  </div>
+                  <div id="service-service-message" class="command-log">Waiting in kitchen for a table command.</div>
+                </section>
+              </div>
+            </div>
+            <div id="service-assign-view" class="service-mode-view hidden">
+              <div class="terminal-title">
+                <div>
+                  <small>Patrol Assignment</small>
+                  <strong>Named map points</strong>
+                </div>
+                <span id="assign-pill" class="pill">ready</span>
+              </div>
+              <div class="service-grid">
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Robot Stack</strong>
+                    <span id="assign-stack-state">idle</span>
+                  </div>
+                  <div class="service-actions">
+                    <button class="ok" id="btn-assign-launch-rviz">Launch RViz</button>
+                    <button class="danger" id="btn-assign-kill-stack">Kill Stack</button>
+                    <button id="btn-assign-stack-refresh">Refresh</button>
+                  </div>
+                  <div class="metrics">
+                    <div class="metric"><span>Patrol topic</span><strong id="assign-stack-topic">unchecked</strong></div>
+                    <div class="metric"><span>Launch log</span><strong id="assign-stack-log">n/a</strong></div>
+                  </div>
+                  <div id="assign-stack-message" class="command-log">Launch RViz before assigning map coordinates.</div>
+                </section>
+                <section class="service-panel">
+                  <div class="label-row">
+                    <strong>Saved Points</strong>
+                    <span id="patrol-points-path">service_points.txt</span>
+                  </div>
+                  <div class="service-actions">
+                    <button id="btn-assign-refresh-points">Refresh</button>
+                    <button class="ok" id="btn-assign-save-points">Save Points</button>
+                    <button id="btn-assign-reload-points">Reload Mission</button>
+                  </div>
+                  <div id="patrol-points-message" class="command-log">No patrol points loaded yet.</div>
+                </section>
+                <section class="service-panel" style="grid-column: 1 / -1;">
+                  <div class="label-row">
+                    <strong>Kitchen, Counter, T1-T10</strong>
+                    <span>x / y / yaw</span>
+                  </div>
+                  <div id="patrol-points-table" class="patrol-point-table"></div>
+                </section>
+              </div>
+            </div>
+          </section>
+        </section>
       </main>
       <footer>
         <span id="stream-status">connecting</span>
-        <span>Keys: ↑ ↓ ← →, Space stop</span>
+        <span>SN15 service operations</span>
       </footer>
     </div>
     <div id="map-modal" class="modal" role="dialog" aria-modal="true" aria-label="Full map view">
@@ -1002,11 +1610,13 @@
         control: null,
         stream: null,
         controlReady: false,
+        streamReady: false,
+        visionReady: false,
         streamVideo: false,
         streamMap: false,
         streamReconnectRequested: false,
         sidebarCollapsed: false,
-        activeTab: "teleop",
+        activeTab: "service",
         canonical: null,
         annotations: { format: "sn15_map_annotations_v1", zones: [], goals: [] },
         livePose: { available: false },
@@ -1014,6 +1624,15 @@
         vslamHealth: null,
         navigation: { state: "idle", message: "no navigation mission has been requested", gate_failures: [] },
         navigationPreflight: { ready: false, gate_failures: [] },
+        robotStack: { state: "idle", message: "robot stack status has not been checked", patrol_topic_available: false },
+        serviceRobot: { state: "idle", message: "service robot bridge is ready", last_command: "", last_flow: "" },
+        serviceRobotView: "service",
+        serviceRobotMode: "mode1",
+        serviceRobotTables: new Set(["t1"]),
+        serviceActivity: { title: "Waiting in kitchen", detail: "Select a mode and table, then press Start Service.", timer: "--:--", progress: 0, currentStep: "", severity: "" },
+        serviceActivityWatch: { key: "", distance: null, lastProgressMs: 0, warningShown: false },
+        serviceStatusPollInFlight: false,
+        patrolPoints: { points: [] },
         plan: null,
         plannerMode: "start",
         plannerStart: null,
@@ -1048,19 +1667,58 @@
 
       function setPill(id, text, cls) {
         const el = document.getElementById(id);
+        if (!el) return;
         el.textContent = text;
         el.className = `pill ${cls || ""}`;
+      }
+
+      function updateAlivePill() {
+        const alive = Boolean(state.controlReady && state.streamReady && state.visionReady);
+        setPill("alive-pill", alive ? "still alive" : "disconnected", alive ? "ok" : "danger");
+      }
+
+      async function withButtonFeedback(button, action) {
+        if (!button || button.dataset.busy === "true") return undefined;
+        const originalText = button.textContent;
+        button.dataset.busy = "true";
+        button.disabled = true;
+        button.classList.remove("action-ok", "action-error");
+        try {
+          const result = await action();
+          const failed = result && (result.error || result.state === "error");
+          button.classList.add(failed ? "action-error" : "action-ok");
+          return result;
+        } catch (error) {
+          button.classList.add("action-error");
+          throw error;
+        } finally {
+          button.dataset.busy = "false";
+          button.disabled = false;
+          button.textContent = originalText;
+          setTimeout(() => button.classList.remove("action-ok", "action-error"), 850);
+        }
+      }
+
+      function bindActionButton(id, action) {
+        const button = document.getElementById(id);
+        if (!button) return;
+        button.addEventListener("click", () => {
+          withButtonFeedback(button, () => action(button)).catch((error) => {
+            console.error(error);
+          });
+        });
       }
 
       function connectControl() {
         state.control = new WebSocket(wsUrl("/ws/control"));
         state.control.addEventListener("open", () => {
           state.controlReady = true;
+          updateAlivePill();
           sendCommand();
         });
         state.control.addEventListener("close", () => {
           state.controlReady = false;
-          setPill("drive-pill", "drive disconnected", "danger");
+          updateAlivePill();
           setTimeout(connectControl, 1000);
         });
         state.control.addEventListener("message", (event) => {
@@ -1078,15 +1736,18 @@
         });
         state.stream = new WebSocket(wsUrl(`/ws/stream?${params.toString()}`));
         state.stream.addEventListener("open", () => {
+          state.streamReady = true;
           document.getElementById("stream-status").textContent = streamStatusText();
+          updateAlivePill();
         });
         state.stream.addEventListener("close", () => {
+          state.streamReady = false;
+          updateAlivePill();
           if (state.streamReconnectRequested) {
             state.streamReconnectRequested = false;
             return;
           }
           document.getElementById("stream-status").textContent = "stream reconnecting";
-          setPill("vision-pill", "vision disconnected", "danger");
           setTimeout(connectStream, 1000);
         });
         state.stream.addEventListener("message", (event) => {
@@ -1110,6 +1771,8 @@
 	          updateSurvey(payload.survey);
 	          updateNavigationStatus(payload.navigation);
 	          updateNavigationPreflight(payload.navigation_preflight);
+	          updateRobotStackStatus(payload.robot_stack);
+	          updateServiceRobotStatus(payload.service_robot);
 	          updateVslamHealth(payload.live_isaac_vslam);
 	          updateVslamDiagnostics(payload.vslam_diagnostics);
 	        }
@@ -1120,6 +1783,8 @@
         if (!pose) return;
         state.livePose = pose;
         updateEditorInfo();
+        updateCurrentMapPoseInfo();
+        if (state.activeTab === "maps") drawPlannerOverlay();
         if (state.activeTab === "editor") drawMapEditor();
       }
 
@@ -1156,9 +1821,8 @@
       }
 
       function updateVision(vision, imu) {
-        if (vision && vision.running) setPill("vision-pill", "vision live", "ok");
-        else if (vision && vision.error) setPill("vision-pill", "vision error", "danger");
-        else setPill("vision-pill", "vision starting", "warn");
+        state.visionReady = Boolean(vision && vision.running);
+        updateAlivePill();
         if (imu && imu.gyro_radps) {
           document.getElementById("gyro-z").textContent = `${imu.gyro_radps[2].toFixed(4)} rad/s`;
         }
@@ -1170,7 +1834,6 @@
         document.getElementById("watchdog").textContent = `${drive.watchdog_age_s.toFixed(3)} s`;
         document.getElementById("linear").textContent = `${drive.last_command.linear_mps.toFixed(3)} m/s`;
         document.getElementById("angular").textContent = `${drive.last_command.angular_radps.toFixed(3)} rad/s`;
-        setPill("drive-pill", drive.real_drive ? "drive armed" : "dry run", drive.real_drive ? "warn" : "ok");
       }
 
       function updateSurvey(survey) {
@@ -1186,69 +1849,45 @@
         const main = document.getElementById("main");
         main.classList.toggle("maps-mode", name === "maps");
         main.classList.toggle("editor-mode", name === "editor");
-        document.getElementById("tab-teleop").classList.toggle("active", name === "teleop");
+        main.classList.toggle("service-mode", name === "service");
+        const teleopTab = document.getElementById("tab-teleop");
+        const editorTab = document.getElementById("tab-editor");
+        if (teleopTab) teleopTab.classList.toggle("active", name === "teleop");
+        document.getElementById("tab-service").classList.toggle("active", name === "service");
         document.getElementById("tab-maps").classList.toggle("active", name === "maps");
-        document.getElementById("tab-editor").classList.toggle("active", name === "editor");
-        if (name === "maps") loadMaps();
+        if (editorTab) editorTab.classList.toggle("active", name === "editor");
+        if (name === "maps") {
+          refreshRobotStackStatus();
+          loadMaps();
+        }
         if (name === "editor") loadMapEditor();
+        if (name === "service") {
+          refreshRobotStackStatus();
+          refreshServiceRobotStatus();
+        }
       }
 
       async function loadMaps() {
-        const grid = document.getElementById("maps-grid");
-        grid.innerHTML = "<div class=\"notice\">Loading maps...</div>";
+        const summary = document.getElementById("canonical-summary");
+        summary.textContent = "Loading navigation map...";
+        summary.className = "current-map-panel current-map-empty";
         try {
-          const [response, canonicalResponse, annotationResponse] = await Promise.all([
-            fetch("/api/maps", { cache: "no-store" }),
+          const [canonicalResponse, annotationResponse] = await Promise.all([
             fetch("/api/canonical-map", { cache: "no-store" }),
             fetch("/api/canonical-map/annotations", { cache: "no-store" })
           ]);
-          const payload = await response.json();
           const canonical = await canonicalResponse.json();
           state.annotations = annotationResponse.ok ? await annotationResponse.json() : { format: "sn15_map_annotations_v1", zones: [], goals: [] };
           updateCanonicalSummary(canonical);
-          const currentSurvey = canonical && canonical.available ? canonical.metadata.source_survey : "";
-          const maps = payload.maps || [];
-          if (maps.length === 0) {
-            grid.innerHTML = "<div class=\"notice\">No static floor map found.</div>";
-            return;
-          }
-          grid.innerHTML = "";
-          for (const item of maps) {
-            const card = document.createElement("article");
-            const isRunUpdate = item.map_kind === "run_update";
-            const isCurrent = !isRunUpdate && item.survey_name === currentSurvey;
-            card.className = isCurrent ? "map-card current" : "map-card";
-            const loop = item.estimated_loop_closure_error_m == null ? "n/a" : `${item.estimated_loop_closure_error_m.toFixed(2)} m`;
-            const length = item.trajectory_length_m == null ? "n/a" : `${item.trajectory_length_m.toFixed(2)} m`;
-            const duration = item.duration_s == null ? "n/a" : `${item.duration_s.toFixed(1)} s`;
-            const title = item.display_name || item.survey_name;
-            const scanMetric = `<div class="metric"><span>Map width</span><strong>${item.map_width_px || "n/a"}</strong></div>
-                 <div class="metric"><span>Map height</span><strong>${item.map_height_px || "n/a"}</strong></div>`;
-            card.innerHTML = `
-              <div class="label-row"><strong>${title}</strong><span>${isCurrent ? '<span class="badge">CURRENT</span>' : ''}${isRunUpdate ? '<span class="badge">RUN EVIDENCE</span>' : ''} <a href="${item.report_url}" target="_blank" rel="noreferrer">report</a></span></div>
-              <img class="generated-map-thumb" data-title="${title}" data-src="${item.image_url}?t=${Date.now()}" src="${item.image_url}?t=${Date.now()}" alt="Static map ${title}" />
-              <div class="metrics">
-                <div class="metric"><span>Duration</span><strong>${duration}</strong></div>
-                <div class="metric"><span>Trajectory</span><strong>${length}</strong></div>
-                <div class="metric"><span>Loop error</span><strong>${loop}</strong></div>
-                ${scanMetric}
-                <div class="metric"><span>Output</span><strong>${item.survey_dir}</strong></div>
-              </div>
-            `;
-            grid.appendChild(card);
-          }
-          for (const thumb of document.querySelectorAll(".generated-map-thumb")) {
-            thumb.addEventListener("click", () => openMapModal(thumb.dataset.title, thumb.dataset.src));
-          }
         } catch (error) {
-          grid.innerHTML = `<div class="notice warn">Failed to load maps: ${error}</div>`;
+          summary.innerHTML = `<div class="notice warn">Failed to load navigation map: ${error}</div>`;
         }
       }
 
       function updateCanonicalSummary(payload) {
         const el = document.getElementById("canonical-summary");
         if (!payload || !payload.available) {
-          el.textContent = "No static map loaded yet.";
+          el.textContent = "No navigation map loaded yet.";
           el.className = "current-map-panel current-map-empty";
           return;
         }
@@ -1259,21 +1898,13 @@
         el.innerHTML = `
           <div class="map-planner">
             <div class="map-canvas-wrap">
-              <img id="current-map-preview" src="${src}" alt="Current static map" />
-              <canvas id="planner-canvas" aria-label="Navigation path preview"></canvas>
-            </div>
-            <div class="planner-actions">
-              <button data-plan-mode="start" class="active">Set Start</button>
-              <button data-plan-mode="goal">Set Goal</button>
-              <button id="btn-plan-preview">Preview Path</button>
-              <button id="btn-add-goal">Save Goal</button>
-              <button id="btn-add-keepout">Keepout Box</button>
-              <button id="btn-clear-plan">Clear</button>
+              <img id="current-map-preview" src="${src}" alt="Existing navigation map" />
+              <canvas id="planner-canvas" aria-label="Live navigation map overlay"></canvas>
             </div>
           </div>
           <div>
-            <div class="current-map-title"><strong>Current Navigation Map</strong><span class="badge">USED BY NAVIGATION</span></div>
-            <p class="current-map-note">This is the active static navigation map, including the masked no-go zones.</p>
+            <div class="current-map-title"><strong>Existing Navigation Map</strong><span class="badge">ACTIVE</span></div>
+            <p class="current-map-note">This is the map currently loaded for navigation.</p>
             <div class="metrics">
               <div class="metric"><span>Map source</span><strong>${meta.source_survey}</strong></div>
               <div class="metric"><span>Size</span><strong>${meta.width_px} x ${meta.height_px}</strong></div>
@@ -1281,11 +1912,10 @@
               <div class="metric"><span>Rotation</span><strong>${alignment.rotation_deg.toFixed(1)} deg</strong></div>
               <div class="metric"><span>Scale</span><strong>${alignment.scale.toFixed(2)}</strong></div>
               <div class="metric"><span>Origin</span><strong>${meta.origin_x_m.toFixed(2)}, ${meta.origin_y_m.toFixed(2)}</strong></div>
+              <div class="metric"><span>Robot pose</span><strong id="current-robot-pose">waiting</strong></div>
+              <div class="metric"><span>Pose source</span><strong id="current-pose-source">n/a</strong></div>
               <div class="metric"><span>Keepout zones</span><strong id="keepout-count">${(state.annotations.zones || []).filter((z) => z.zone_type === "keepout").length}</strong></div>
               <div class="metric"><span>Goals</span><strong id="goal-count">${(state.annotations.goals || []).length}</strong></div>
-              <div class="metric"><span>Start</span><strong id="planner-start">click map</strong></div>
-              <div class="metric"><span>Goal</span><strong id="planner-goal">click map</strong></div>
-              <div class="metric"><span>Path</span><strong id="planner-path">n/a</strong></div>
             </div>
             <div class="survey-actions">
               <button id="open-current-map">Open Full Map</button>
@@ -1294,8 +1924,9 @@
           </div>
         `;
         el.className = "current-map-panel";
-        document.getElementById("open-current-map").addEventListener("click", () => openMapModal("Current static map", src));
+        document.getElementById("open-current-map").addEventListener("click", () => openMapModal("Existing navigation map", src));
         setupPlannerCanvas();
+        updateCurrentMapPoseInfo();
       }
 
       function setupPlannerCanvas() {
@@ -1328,10 +1959,14 @@
             }
           });
         }
-        document.getElementById("btn-plan-preview").addEventListener("click", previewPath);
-        document.getElementById("btn-add-goal").addEventListener("click", saveClickedGoal);
-        document.getElementById("btn-add-keepout").addEventListener("click", saveKeepoutBox);
-        document.getElementById("btn-clear-plan").addEventListener("click", () => {
+        const planButton = document.getElementById("btn-plan-preview");
+        if (planButton) planButton.addEventListener("click", previewPath);
+        const addGoalButton = document.getElementById("btn-add-goal");
+        if (addGoalButton) addGoalButton.addEventListener("click", saveClickedGoal);
+        const addKeepoutButton = document.getElementById("btn-add-keepout");
+        if (addKeepoutButton) addKeepoutButton.addEventListener("click", saveKeepoutBox);
+        const clearPlanButton = document.getElementById("btn-clear-plan");
+        if (clearPlanButton) clearPlanButton.addEventListener("click", () => {
           state.plannerStart = null;
           state.plannerGoal = null;
           state.plan = null;
@@ -1390,6 +2025,7 @@
         }
         drawMarker(ctx, state.plannerStart, "#37b26c", "S");
         drawMarker(ctx, state.plannerGoal, "#e1a43b", "G");
+        drawPlannerRobotPose(ctx);
       }
 
       function drawZones(ctx) {
@@ -1426,6 +2062,37 @@
         ctx.fillText(label, p.x, p.y + 0.5);
       }
 
+      function drawPlannerRobotPose(ctx) {
+        const pose = state.livePose;
+        if (!pose || !pose.available || pose.x_m == null || pose.y_m == null || !state.canonical) return;
+        const pixel = worldToMapPixel({ x_m: pose.x_m, y_m: pose.y_m });
+        const meta = state.canonical.metadata;
+        if (pixel.x < 0 || pixel.y < 0 || pixel.x >= meta.width_px || pixel.y >= meta.height_px) return;
+        const p = mapPixelToCanvas(pixel);
+        const yaw = pose.yaw_rad || 0;
+        const radius = 8;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-yaw);
+        ctx.fillStyle = pose.stale ? "#e1a43b" : "#38d6c8";
+        ctx.strokeStyle = "#06140c";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(radius + 4, 0);
+        ctx.lineTo(-radius, -radius * 0.72);
+        ctx.lineTo(-radius * 0.55, 0);
+        ctx.lineTo(-radius, radius * 0.72);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius + 3, 0, Math.PI * 2);
+        ctx.strokeStyle = pose.stale ? "rgba(225,164,59,0.75)" : "rgba(56,214,200,0.75)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
       function worldToMapPixel(point) {
         const meta = state.canonical.metadata;
         return {
@@ -1445,6 +2112,15 @@
         if (startEl) startEl.textContent = state.plannerStart ? `${state.plannerStart.pixel_x.toFixed(0)}, ${state.plannerStart.pixel_y.toFixed(0)} px` : "click map";
         if (goalEl) goalEl.textContent = state.plannerGoal ? `${state.plannerGoal.pixel_x.toFixed(0)}, ${state.plannerGoal.pixel_y.toFixed(0)} px` : "click map";
         if (pathEl) pathEl.textContent = state.plan ? `${state.plan.distance_m.toFixed(2)} m, ${state.plan.path.length} points` : "n/a";
+      }
+
+      function updateCurrentMapPoseInfo() {
+        const poseEl = document.getElementById("current-robot-pose");
+        const sourceEl = document.getElementById("current-pose-source");
+        if (!poseEl || !sourceEl) return;
+        const pose = state.livePose || {};
+        poseEl.textContent = pose.available && pose.x_m != null && pose.y_m != null ? `${pose.x_m.toFixed(2)}, ${pose.y_m.toFixed(2)} m` : "waiting";
+        sourceEl.textContent = pose.available ? `${pose.source || "pose"}${pose.stale ? " stale" : " live"}` : "n/a";
       }
 
       async function previewPath() {
@@ -2328,6 +3004,660 @@
         messageEl.className = failures.length ? "notice warn" : "notice";
       }
 
+      async function robotStackRequest(path) {
+        const response = await fetch(path, { method: "POST" });
+        const payload = await response.json();
+        updateRobotStackStatus(payload);
+        if (!response.ok) {
+          alert(`Robot stack command failed: ${payload.error || payload.message || response.statusText}`);
+        }
+        return payload;
+      }
+
+      async function startRobotStack({ refreshMap = false } = {}) {
+        const payload = await robotStackRequest("/api/robot-stack/start");
+        if (refreshMap) {
+          setTimeout(loadMaps, 2500);
+        }
+        return payload;
+      }
+
+      async function startAssignmentStack({ refreshMap = false } = {}) {
+        const payload = await robotStackRequest("/api/assignment-stack/start");
+        if (refreshMap) {
+          setTimeout(loadMaps, 2500);
+        }
+        return payload;
+      }
+
+      async function killRobotStack() {
+        const payload = await robotStackRequest("/api/robot-stack/kill");
+        setTimeout(refreshRobotStackStatus, 1500);
+        return payload;
+      }
+
+      async function killAssignmentStack() {
+        const payload = await robotStackRequest("/api/assignment-stack/kill");
+        setTimeout(refreshAssignmentStackStatus, 1500);
+        return payload;
+      }
+
+      async function refreshRobotStackStatus() {
+        try {
+          const response = await fetch("/api/robot-stack/status", { cache: "no-store" });
+          const payload = await response.json();
+          updateRobotStackStatus(payload);
+          return payload;
+        } catch (error) {
+          const payload = { state: "error", message: String(error), patrol_topic_available: false };
+          updateRobotStackStatus(payload);
+          return payload;
+        }
+      }
+
+      async function refreshAssignmentStackStatus() {
+        try {
+          const response = await fetch("/api/assignment-stack/status", { cache: "no-store" });
+          const payload = await response.json();
+          updateRobotStackStatus(payload);
+          return payload;
+        } catch (error) {
+          const payload = { state: "error", message: String(error), patrol_topic_available: false };
+          updateRobotStackStatus(payload);
+          return payload;
+        }
+      }
+
+      function updateRobotStackStatus(payload) {
+        if (!payload) return;
+        state.robotStack = payload;
+        const stackState = payload.state || "unknown";
+        const stackMessage = payload.failure_summary || payload.message || payload.graph_message || "status unavailable";
+        const messageClass =
+          stackState === "error" ? "command-log danger" : stackState === "starting" ? "command-log warn" : "command-log";
+        for (const prefix of ["service", "assign"]) {
+          const stateEl = document.getElementById(`${prefix}-stack-state`);
+          const topicEl = document.getElementById(`${prefix}-stack-topic`);
+          const logEl = document.getElementById(`${prefix}-stack-log`);
+          const messageEl = document.getElementById(`${prefix}-stack-message`);
+          if (stateEl) stateEl.textContent = stackState;
+          if (topicEl) topicEl.textContent = payload.patrol_topic_available ? "available" : "not ready";
+          if (logEl) {
+            logEl.textContent = payload.log_path || "n/a";
+            logEl.title = payload.log_path || "";
+          }
+          if (messageEl) {
+            messageEl.textContent = stackMessage;
+            messageEl.className = messageClass;
+          }
+        }
+      }
+
+      function showServiceView(name) {
+        state.serviceRobotView = name;
+        document.getElementById("service-nav-patrol").classList.toggle("active", name === "patrol");
+        document.getElementById("service-nav-service").classList.toggle("active", name === "service");
+        document.getElementById("service-nav-assign").classList.toggle("active", name === "assign");
+        document.getElementById("service-patrol-view").classList.toggle("hidden", name !== "patrol");
+        document.getElementById("service-service-view").classList.toggle("hidden", name !== "service");
+        document.getElementById("service-assign-view").classList.toggle("hidden", name !== "assign");
+        if (name === "assign") {
+          loadPatrolPoints();
+          refreshAssignmentStackStatus();
+        }
+        refreshServiceRobotStatus();
+      }
+
+      function patrolPointNames() {
+        return ["kitchen", "counter", ...Array.from({ length: 10 }, (_, index) => `t${index + 1}`)];
+      }
+
+      async function loadPatrolPoints() {
+        const messageEl = document.getElementById("patrol-points-message");
+        try {
+          const response = await fetch("/api/service-robot/patrol-points", { cache: "no-store" });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || response.statusText);
+          state.patrolPoints = payload;
+          renderPatrolPoints(payload);
+          messageEl.textContent = "Patrol points loaded.";
+          return payload;
+        } catch (error) {
+          messageEl.textContent = `Load failed: ${error}`;
+          return { state: "error", error: String(error) };
+        }
+      }
+
+      function renderPatrolPoints(payload) {
+        const table = document.getElementById("patrol-points-table");
+        const pathEl = document.getElementById("patrol-points-path");
+        if (pathEl) pathEl.textContent = payload.path ? payload.path.split("/").slice(-2).join("/") : "service_points.txt";
+        const byName = new Map((payload.points || []).map((point) => [point.name, point]));
+        table.innerHTML = "";
+        const header = document.createElement("div");
+        header.className = "patrol-point-row header";
+        header.innerHTML = "<span>Use</span><span>Name</span><span>X</span><span>Y</span><span>Yaw</span><span>Pose</span>";
+        table.appendChild(header);
+        for (const name of patrolPointNames()) {
+          const point = byName.get(name) || { name, enabled: name === "kitchen" || name === "counter", x_m: "", y_m: "", yaw_rad: 0 };
+          const row = document.createElement("div");
+          row.className = "patrol-point-row";
+          row.dataset.pointName = name;
+          const required = name === "kitchen" || name === "counter";
+          row.innerHTML = `
+            <input type="checkbox" data-point-field="enabled" ${point.enabled ? "checked" : ""} ${required ? "disabled" : ""} />
+            <strong>${name}</strong>
+            <input type="number" step="0.001" data-point-field="x_m" value="${point.x_m ?? ""}" />
+            <input type="number" step="0.001" data-point-field="y_m" value="${point.y_m ?? ""}" />
+            <input type="number" step="0.001" data-point-field="yaw_rad" value="${point.yaw_rad ?? 0}" />
+            <button data-use-pose="${name}">Use Robot</button>
+          `;
+          row.querySelector("button").addEventListener("click", () => useRobotPoseForPoint(name));
+          table.appendChild(row);
+        }
+        renderServiceTableButtons();
+        renderServiceRobotControls();
+      }
+
+      function useRobotPoseForPoint(name) {
+        const pose = state.livePose || {};
+        const messageEl = document.getElementById("patrol-points-message");
+        if (!pose.available || pose.x_m == null || pose.y_m == null) {
+          messageEl.textContent = "Live robot pose is not available yet.";
+          return;
+        }
+        const row = document.querySelector(`.patrol-point-row[data-point-name="${name}"]`);
+        if (!row) return;
+        row.querySelector('[data-point-field="x_m"]').value = Number(pose.x_m).toFixed(3);
+        row.querySelector('[data-point-field="y_m"]').value = Number(pose.y_m).toFixed(3);
+        row.querySelector('[data-point-field="yaw_rad"]').value = Number(pose.yaw_rad || 0).toFixed(3);
+        const enabled = row.querySelector('[data-point-field="enabled"]');
+        if (enabled && !enabled.disabled) enabled.checked = true;
+        messageEl.textContent = `${name} set from live robot pose.`;
+      }
+
+      function buildPatrolPointsPayload() {
+        const points = [];
+        for (const row of document.querySelectorAll(".patrol-point-row[data-point-name]")) {
+          const name = row.dataset.pointName;
+          const enabledEl = row.querySelector('[data-point-field="enabled"]');
+          points.push({
+            name,
+            enabled: enabledEl ? enabledEl.checked || enabledEl.disabled : true,
+            x_m: row.querySelector('[data-point-field="x_m"]').value,
+            y_m: row.querySelector('[data-point-field="y_m"]').value,
+            yaw_rad: row.querySelector('[data-point-field="yaw_rad"]').value || 0
+          });
+        }
+        return { points };
+      }
+
+      async function savePatrolPoints() {
+        const messageEl = document.getElementById("patrol-points-message");
+        try {
+          const response = await fetch("/api/service-robot/patrol-points", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(buildPatrolPointsPayload())
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || response.statusText);
+          state.patrolPoints = payload;
+          renderPatrolPoints(payload);
+          messageEl.textContent = "Patrol points saved.";
+          return payload;
+        } catch (error) {
+          messageEl.textContent = `Save failed: ${error}`;
+          return { state: "error", error: String(error) };
+        }
+      }
+
+      async function reloadPatrolPoints() {
+        const messageEl = document.getElementById("patrol-points-message");
+        try {
+          const response = await fetch("/api/service-robot/patrol-points/reload", { method: "POST" });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || payload.message || response.statusText);
+          messageEl.textContent = payload.message || "Reload requested.";
+          return payload;
+        } catch (error) {
+          messageEl.textContent = `Reload failed: ${error}`;
+          return { state: "error", error: String(error) };
+        }
+      }
+
+      function serviceModeDescription(mode) {
+        const descriptions = {
+          mode1: "t1 -> counter -> kitchen",
+          mode2: "t1-t10 -> counter -> kitchen",
+          mode3: "t1 -> kitchen",
+          mode4: "t1-t10 -> kitchen"
+        };
+        return descriptions[mode] || "select mode";
+      }
+
+      function modeAllowsMultipleTables(mode) {
+        return mode === "mode2" || mode === "mode4";
+      }
+
+      function enabledServiceTables() {
+        const tables = (state.patrolPoints.points || [])
+          .filter((point) => /^t\d+$/.test(point.name || "") && point.enabled)
+          .map((point) => point.name)
+          .sort(tableSort);
+        return tables.length ? tables : ["t1"];
+      }
+
+      function syncSelectedServiceTables() {
+        const enabled = enabledServiceTables();
+        const enabledSet = new Set(enabled);
+        let selected = Array.from(state.serviceRobotTables).filter((table) => enabledSet.has(table)).sort(tableSort);
+        if (!modeAllowsMultipleTables(state.serviceRobotMode)) {
+          selected = [selected[0] || enabled[0]];
+        }
+        if (!selected.length) selected = [enabled[0]];
+        state.serviceRobotTables = new Set(selected);
+      }
+
+      function renderServiceTableButtons() {
+        const grid = document.getElementById("service-table-grid");
+        if (!grid) return;
+        grid.innerHTML = "";
+        for (const table of enabledServiceTables()) {
+          const button = document.createElement("button");
+          button.className = "table-button";
+          button.dataset.table = table;
+          button.textContent = table;
+          button.title = table;
+          button.addEventListener("click", () => toggleServiceTable(table));
+          grid.appendChild(button);
+        }
+      }
+
+      function renderServiceRobotControls() {
+        syncSelectedServiceTables();
+        for (const button of document.querySelectorAll(".mode-card")) {
+          button.classList.toggle("active", button.dataset.serviceMode === state.serviceRobotMode);
+        }
+        document.getElementById("service-mode-pill").textContent = state.serviceRobotMode;
+        document.getElementById("service-flow-label").textContent = serviceModeDescription(state.serviceRobotMode);
+        const tables = Array.from(state.serviceRobotTables).sort(tableSort);
+        document.getElementById("service-selected-tables").textContent = tables.join(", ") || "select table";
+        document.getElementById("service-command-preview").textContent = `${state.serviceRobotMode}:${tables.join(",")}`;
+        for (const button of document.querySelectorAll(".table-button")) {
+          button.classList.toggle("active", state.serviceRobotTables.has(button.dataset.table));
+        }
+        const flow = buildServiceFlowSteps();
+        const flowEl = document.getElementById("service-flow-steps");
+        flowEl.innerHTML = "";
+        for (const item of flow) {
+          const step = document.createElement("span");
+          step.className = "step-chip";
+          step.dataset.step = item;
+          step.textContent = item;
+          flowEl.appendChild(step);
+        }
+        renderServiceActivity();
+      }
+
+      function buildServiceFlowSteps() {
+        const tables = Array.from(state.serviceRobotTables).sort(tableSort);
+        if (state.serviceRobotMode === "mode1") return [...tables, "counter", "kitchen"];
+        if (state.serviceRobotMode === "mode2") return [...tables, "counter", "kitchen"];
+        if (state.serviceRobotMode === "mode3") return [...tables, "kitchen"];
+        if (state.serviceRobotMode === "mode4") return [...tables, "kitchen"];
+        return ["select mode"];
+      }
+
+      function tableDisplayName(table) {
+        const index = Number(String(table).match(/\d+/)?.[0] || 0);
+        return Number.isFinite(index) && index > 0 ? `Table ${index}` : String(table).toUpperCase();
+      }
+
+      function normalizeServiceStep(name) {
+        const value = String(name || "").trim().toLowerCase();
+        const tableIndex = Number(value.match(/\d+/)?.[0] || 0);
+        if ((value.startsWith("t") || value.startsWith("table")) && tableIndex > 0) return `t${tableIndex}`;
+        if (value === "counter") return "counter";
+        if (value === "kitchen" || value === "home") return "kitchen";
+        return value;
+      }
+
+      function serviceWaypointDisplay(name) {
+        const step = normalizeServiceStep(name);
+        if (step.startsWith("t")) return tableDisplayName(step);
+        if (step === "counter") return "Counter";
+        if (step === "kitchen") return "Kitchen";
+        return String(name || "destination");
+      }
+
+      function isTableStep(step) {
+        return /^t\d+$/.test(normalizeServiceStep(step));
+      }
+
+      function setServiceActivityMessage(title, detail, currentStep = "", severity = "") {
+        state.serviceActivity = {
+          title,
+          detail,
+          timer: "--:--",
+          progress: 0,
+          currentStep,
+          severity
+        };
+        renderServiceActivity();
+      }
+
+      function resetServiceActivityWatch(key = "") {
+        state.serviceActivityWatch = {
+          key,
+          distance: null,
+          lastProgressMs: Date.now(),
+          warningShown: false
+        };
+      }
+
+      function serviceProgressStalled(key, distance) {
+        if (!Number.isFinite(distance)) return false;
+        const nowMs = Date.now();
+        const watch = state.serviceActivityWatch || {};
+        if (watch.key !== key || !Number.isFinite(Number(watch.distance))) {
+          state.serviceActivityWatch = {
+            key,
+            distance,
+            lastProgressMs: nowMs,
+            warningShown: false
+          };
+          return false;
+        }
+        if (Math.abs(distance - Number(watch.distance)) >= 0.03) {
+          state.serviceActivityWatch = {
+            key,
+            distance,
+            lastProgressMs: nowMs,
+            warningShown: false
+          };
+          return false;
+        }
+        if (!watch.warningShown && nowMs - Number(watch.lastProgressMs || nowMs) >= 30000) {
+          state.serviceActivityWatch = { ...watch, warningShown: true };
+          return true;
+        }
+        return Boolean(watch.warningShown);
+      }
+
+      function serviceRecoveryDetail(mission) {
+        const statusLabels = {
+          2: "navigation is executing but reported a stop",
+          5: "navigation goal was canceled",
+          6: "navigation goal was aborted"
+        };
+        const status = Number(mission.status);
+        const reason = String(mission.detail || statusLabels[status] || "Robot stopped before completing the service flow.");
+        return `${reason}. I may be stuck in the inflation layer. Please support me, or send me to Kitchen/Home.`;
+      }
+
+      function updateServiceActivityFromMission(mission) {
+        if (!mission || typeof mission !== "object") return;
+        const missionState = String(mission.state || "");
+        const waypoint = mission.waypoint || mission.current_waypoint || {};
+        const waypointName = String(waypoint.name || "");
+        const step = normalizeServiceStep(waypointName);
+        const label = serviceWaypointDisplay(waypointName || step);
+        const distance = Number(mission.distance_remaining);
+        const distanceDetail = Number.isFinite(distance) ? `Distance remaining ${distance.toFixed(2)} m.` : "";
+        const waitS = Number(mission.wait_s || 0);
+        const waitRemainingS = Number(mission.wait_remaining_s || 0);
+
+        if (["starting_named_destination", "sending_goal", "accepted", "feedback", "active"].includes(missionState)) {
+          if (serviceProgressStalled(step || label, distance)) {
+            setServiceActivityMessage(
+              `I may be stuck near ${label}`,
+              `${distanceDetail || "The movement progress has not changed."} I may be stuck in the inflation layer. Please support me, or send me to Kitchen/Home.`,
+              step,
+              "danger"
+            );
+            return;
+          }
+          setServiceActivityMessage(
+            `Moving to ${label} 🙂`,
+            distanceDetail || "Robot is driving to the active service point.",
+            step
+          );
+          return;
+        }
+
+        if (missionState === "waypoint_reached") {
+          resetServiceActivityWatch(step);
+          setServiceActivityMessage(
+            `Reached ${label} 🙂`,
+            isTableStep(step) ? `Serving at ${label}.` : `Arrived at ${label}.`,
+            step
+          );
+          return;
+        }
+
+        if (missionState === "waiting_at_waypoint") {
+          resetServiceActivityWatch(step);
+          const progress = waitS > 0 ? Math.min(100, Math.max(0, ((waitS - waitRemainingS) / waitS) * 100)) : 100;
+          state.serviceActivity = {
+            active: false,
+            title: isTableStep(step) ? `Serving at ${label} 🙂` : `Waiting at ${label} 🙂`,
+            detail: isTableStep(step) ? `Reached ${label}; waiting before the next movement.` : `Reached ${label}; waiting before returning.`,
+            timer: formatDuration(waitRemainingS),
+            progress,
+            currentStep: step,
+            severity: ""
+          };
+          renderServiceActivity();
+          return;
+        }
+
+        if (missionState === "finished") {
+          resetServiceActivityWatch("finished");
+          setServiceActivityMessage("Service flow complete at kitchen 🙂", "Ready for the next table command.", "kitchen");
+          return;
+        }
+
+        if (["rejected", "failed", "stopped"].includes(missionState)) {
+          resetServiceActivityWatch(missionState);
+          setServiceActivityMessage(`Robot ${missionState}`, serviceRecoveryDetail(mission), step, "danger");
+        }
+      }
+
+      function formatDuration(seconds) {
+        const safeSeconds = Math.max(0, Math.ceil(Number(seconds) || 0));
+        const minutes = Math.floor(safeSeconds / 60);
+        const remainingSeconds = safeSeconds % 60;
+        return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+      }
+
+      function renderServiceActivity() {
+        const titleEl = document.getElementById("service-activity-title");
+        const timerEl = document.getElementById("service-activity-timer");
+        const detailEl = document.getElementById("service-activity-detail");
+        const progressEl = document.getElementById("service-activity-progress");
+        const messageEl = document.getElementById("service-service-message");
+        const cardEl = document.getElementById("service-activity-card");
+        if (!titleEl || !timerEl || !detailEl || !progressEl) return;
+        const activity = state.serviceActivity || {};
+        let title = activity.title || "Waiting in kitchen";
+        let timer = activity.timer || "--:--";
+        let detail = activity.detail || "Select a mode and table, then press Start Service.";
+        let progress = Number(activity.progress || 0);
+        let currentStep = activity.currentStep || "";
+        let severity = activity.severity || "";
+
+        titleEl.textContent = title;
+        timerEl.textContent = timer;
+        detailEl.textContent = detail;
+        progressEl.style.width = `${progress}%`;
+        if (cardEl) {
+          cardEl.classList.toggle("warn", severity === "warn");
+          cardEl.classList.toggle("danger", severity === "danger");
+        }
+        if (messageEl) messageEl.textContent = severity ? `${title}. ${detail}` : title;
+        for (const chip of document.querySelectorAll("#service-flow-steps .step-chip")) {
+          chip.classList.toggle("current", Boolean(currentStep) && chip.dataset.step === currentStep);
+        }
+      }
+
+      function tableSort(a, b) {
+        const indexA = Number(String(a).replace(/^\D+/, ""));
+        const indexB = Number(String(b).replace(/^\D+/, ""));
+        return indexA - indexB;
+      }
+
+      function selectServiceMode(mode) {
+        state.serviceRobotMode = mode;
+        if (!modeAllowsMultipleTables(mode)) {
+          const first = Array.from(state.serviceRobotTables).sort(tableSort)[0] || enabledServiceTables()[0];
+          state.serviceRobotTables = new Set([first]);
+        }
+        renderServiceRobotControls();
+      }
+
+      function toggleServiceTable(table) {
+        if (modeAllowsMultipleTables(state.serviceRobotMode)) {
+          if (state.serviceRobotTables.has(table) && state.serviceRobotTables.size > 1) state.serviceRobotTables.delete(table);
+          else state.serviceRobotTables.add(table);
+        } else {
+          state.serviceRobotTables = new Set([table]);
+        }
+        renderServiceRobotControls();
+      }
+
+      async function serviceRobotRequest(path, body) {
+        const options = { method: "POST" };
+        if (body) {
+          options.headers = { "Content-Type": "application/json" };
+          options.body = JSON.stringify(body);
+        }
+        const response = await fetch(path, options);
+        const payload = await response.json();
+        if (!response.ok) {
+          updateServiceRobotStatus(payload);
+          setServiceActivityMessage(`Command failed: ${payload.error || payload.message || response.statusText}`, "Check ROS topic and stack status.", "");
+          alert(`Service robot command failed: ${payload.error || payload.message || response.statusText}`);
+          return payload;
+        }
+        updateServiceRobotStatus(payload);
+        applyServiceActivityForRequest(path, body, payload);
+        return payload;
+      }
+
+      function applyServiceActivityForRequest(path, body, payload) {
+        if (!payload || payload.state === "error") return;
+        if (path.endsWith("/service") && body) {
+          const tables = Array.isArray(body.tables) ? body.tables.slice().sort(tableSort) : [];
+          const firstStep = tables[0] || enabledServiceTables()[0] || "";
+          setServiceActivityMessage(
+            "Service command accepted 🙂",
+            "Waiting for robot mission state from ROS.",
+            firstStep
+          );
+          return;
+        }
+        if (path.endsWith("/patrol/stop")) {
+          setServiceActivityMessage("Service stopped", "Waiting in kitchen for the next command.", "");
+          return;
+        }
+        if (path.endsWith("/cancel-service-resume-patrol")) {
+          setServiceActivityMessage("Service cancelled, patrol resumed", "Continuous patrol is active.", "patrol");
+          return;
+        }
+        if (path.endsWith("/patrol/start")) {
+          setServiceActivityMessage("Patrolling route started", "Service can interrupt patrol when a table command is sent.", "patrol");
+          return;
+        }
+        if (path.endsWith("/kitchen")) {
+          setServiceActivityMessage("Going to kitchen 🙂", "Robot is returning to the kitchen point.", "kitchen");
+          return;
+        }
+        if (path.endsWith("/counter")) {
+          setServiceActivityMessage("Going to counter 🙂", "Robot is moving to the counter point.", "counter");
+        }
+      }
+
+      async function refreshServiceRobotStatus() {
+        if (state.serviceStatusPollInFlight) return state.serviceRobot;
+        state.serviceStatusPollInFlight = true;
+        try {
+          const response = await fetch("/api/service-robot/status", { cache: "no-store" });
+          const payload = await response.json();
+          updateServiceRobotStatus(payload);
+          return payload;
+        } catch (error) {
+          const payload = { state: "error", message: String(error), last_command: "", last_flow: "" };
+          updateServiceRobotStatus(payload);
+          return payload;
+        } finally {
+          state.serviceStatusPollInFlight = false;
+        }
+      }
+
+      function updateServiceRobotStatus(payload) {
+        if (!payload) return;
+        state.serviceRobot = payload;
+        const statusText = payload.state || "unknown";
+        const message = payload.message || "No command sent yet.";
+        document.getElementById("service-state").textContent = statusText;
+        document.getElementById("service-last-command").textContent = payload.last_command || "n/a";
+        document.getElementById("service-last-flow").textContent = payload.last_flow || "n/a";
+        document.getElementById("service-topic").textContent = payload.topic || "/sn15_patrol_mission/go_to";
+        document.getElementById("service-topic-available").textContent =
+          payload.topic_available == null ? "unchecked" : (payload.topic_available ? "available" : "missing");
+        document.getElementById("service-message").textContent = message;
+        if (payload.mission_state_available && payload.mission_state) {
+          updateServiceActivityFromMission(payload.mission_state);
+        }
+        if (!(state.serviceActivity && (state.serviceActivity.active || state.serviceActivity.title))) {
+          document.getElementById("service-service-message").textContent = message;
+        }
+        const cls = statusText === "error" ? "danger" : statusText === "idle" ? "" : "ok";
+        const patrolPill = document.getElementById("patrol-pill");
+        const servicePill = document.getElementById("service-mode-pill");
+        patrolPill.textContent = statusText;
+        patrolPill.className = `pill ${cls}`;
+        servicePill.className = `pill ${cls}`;
+        renderServiceActivity();
+      }
+
+      function setupServiceRobot() {
+        renderServiceTableButtons();
+        for (const button of document.querySelectorAll(".mode-card")) {
+          button.addEventListener("click", () => selectServiceMode(button.dataset.serviceMode));
+        }
+        document.getElementById("service-nav-patrol").addEventListener("click", () => showServiceView("patrol"));
+        document.getElementById("service-nav-service").addEventListener("click", () => showServiceView("service"));
+        document.getElementById("service-nav-assign").addEventListener("click", () => showServiceView("assign"));
+        bindActionButton("btn-patrol-start", () => serviceRobotRequest("/api/service-robot/patrol/start"));
+        bindActionButton("btn-patrol-stop", () => serviceRobotRequest("/api/service-robot/patrol/stop"));
+        bindActionButton("btn-patrol-kitchen", () => serviceRobotRequest("/api/service-robot/kitchen"));
+        bindActionButton("btn-service-refresh", refreshServiceRobotStatus);
+        bindActionButton("btn-service-start-stack", () => startRobotStack());
+        bindActionButton("btn-service-kill-stack", killRobotStack);
+        bindActionButton("btn-service-stack-refresh", refreshRobotStackStatus);
+        bindActionButton("btn-assign-launch-rviz", () => startAssignmentStack({ refreshMap: true }));
+        bindActionButton("btn-assign-kill-stack", killAssignmentStack);
+        bindActionButton("btn-assign-stack-refresh", refreshAssignmentStackStatus);
+        bindActionButton("btn-assign-refresh-points", loadPatrolPoints);
+        bindActionButton("btn-assign-save-points", savePatrolPoints);
+        bindActionButton("btn-assign-reload-points", reloadPatrolPoints);
+        bindActionButton("btn-service-dispatch", () => {
+          return serviceRobotRequest("/api/service-robot/service", {
+            mode: state.serviceRobotMode,
+            tables: Array.from(state.serviceRobotTables).sort(tableSort)
+          });
+        });
+        bindActionButton("btn-service-kitchen", () => serviceRobotRequest("/api/service-robot/kitchen"));
+        bindActionButton("btn-service-counter", () => serviceRobotRequest("/api/service-robot/counter"));
+        bindActionButton("btn-service-patrol", () => serviceRobotRequest("/api/service-robot/patrol/start"));
+        bindActionButton("btn-service-cancel-patrol", () => serviceRobotRequest("/api/service-robot/cancel-service-resume-patrol"));
+        bindActionButton("btn-service-stop", () => serviceRobotRequest("/api/service-robot/patrol/stop"));
+        renderServiceRobotControls();
+        loadPatrolPoints();
+      }
+
       function renderEditorList(id, items, type) {
         const el = document.getElementById(id);
         if (!items.length) {
@@ -2440,10 +3770,15 @@
         syncStreamToggles();
         reconnectStream();
       });
-      document.getElementById("tab-teleop").addEventListener("click", () => showTab("teleop"));
-      document.getElementById("tab-editor").addEventListener("click", () => showTab("editor"));
+      const teleopTab = document.getElementById("tab-teleop");
+      const editorTab = document.getElementById("tab-editor");
+      if (teleopTab) teleopTab.addEventListener("click", () => showTab("teleop"));
+      document.getElementById("tab-service").addEventListener("click", () => showTab("service"));
+      if (editorTab) editorTab.addEventListener("click", () => showTab("editor"));
       document.getElementById("tab-maps").addEventListener("click", () => showTab("maps"));
-      document.getElementById("refresh-maps").addEventListener("click", loadMaps);
+      bindActionButton("btn-map-start-stack", () => startRobotStack({ refreshMap: true }));
+      bindActionButton("btn-map-kill-stack", killRobotStack);
+      bindActionButton("refresh-maps", loadMaps);
       document.getElementById("modal-close").addEventListener("click", closeMapModal);
       document.getElementById("map-modal").addEventListener("click", (event) => {
         if (event.target.id === "map-modal") closeMapModal();
@@ -2453,8 +3788,12 @@
       });
       window.addEventListener("blur", () => stop("window_blur"));
       setInterval(sendCommand, 100);
+      setInterval(() => {
+        if (state.activeTab === "service") refreshServiceRobotStatus();
+      }, 3000);
 
       setupMapEditor();
+      setupServiceRobot();
       syncStreamToggles();
       connectControl();
       connectStream();

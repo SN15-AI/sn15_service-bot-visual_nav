@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+cd "$(dirname "$0")/.."
+
+mkdir -p data/runs/ros_logs
+
+ROS_DISTRO="${SN15_ROS_DISTRO:-jazzy}"
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
+source ros2_ws/install/setup.bash
+
+export ROS_LOG_DIR="${PWD}/data/runs/ros_logs"
+export DISPLAY="${DISPLAY:-:1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+export XAUTHORITY="${XAUTHORITY:-/run/user/1000/gdm/Xauthority}"
+
+RVIZ_CONFIG="${PWD}/ros2_ws/install/sn15_bringup/share/sn15_bringup/rviz/sn15_map_goal.rviz"
+rviz2 -d "${RVIZ_CONFIG}" > "${PWD}/data/runs/ros_logs/patrol_assignment_rviz.log" 2>&1 &
+
+exec ros2 launch sn15_bringup sn15_vision_nav.launch.py \
+  use_nav2:=True \
+  use_rviz:=False \
+  enable_rviz_teleop:=False \
+  real_drive:=False \
+  enable_patrol_mission:=False \
+  patrol_points_path:="${PWD}/ros2_ws/src/sn15_patrol/patrol_points/service_points.txt"

@@ -36,10 +36,10 @@ def parse_ultrasonic_csv_line(line: str, *, config: UltrasonicSerialConfig) -> t
     if not stripped:
         return None
     parts = [part.strip() for part in stripped.split(",")]
-    if len(parts) != len(config.sensor_names):
+    if len(parts) < len(config.sensor_names):
         return None
     values: list[float] = []
-    for part in parts:
+    for part in parts[: len(config.sensor_names)]:
         try:
             value = float(part)
         except ValueError:

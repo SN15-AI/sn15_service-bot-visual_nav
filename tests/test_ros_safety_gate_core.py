@@ -21,6 +21,7 @@ from sn15_bringup.safety_gate_core import (
     clamp_velocity,
     scan_directional_depth_safety_state,
     SafetyGateConfig,
+    ultrasonic_stop_distance_for_sensor,
     ultrasonic_safety_state,
     update_directional_depth_safety_latch,
     update_ultrasonic_safety_latch,
@@ -256,6 +257,29 @@ class SafetyGateCoreTests(TestCase):
         self.assertFalse(state.blocked)
         self.assertEqual(state.fresh_sensor_count, 3)
         self.assertEqual(state.min_range_m, 0.50)
+
+    def test_ultrasonic_safety_uses_front_and_rear_stop_distances(self) -> None:
+        config = UltrasonicSafetyConfig(
+            stop_distance_m=0.25,
+            front_stop_distance_m=0.50,
+            rear_stop_distance_m=0.20,
+        )
+        state = ultrasonic_safety_state(
+            (
+                UltrasonicReading("front_center", 0.49, 0.03, 4.0, 0.01),
+                UltrasonicReading("back_left", 0.21, 0.03, 4.0, 0.01),
+                UltrasonicReading("middle_back", 0.20, 0.03, 4.0, 0.01),
+            ),
+            expected_sensor_names=("front_center", "back_left", "middle_back"),
+            config=config,
+        )
+
+        self.assertEqual(ultrasonic_stop_distance_for_sensor("front_center", config=config), 0.50)
+        self.assertEqual(ultrasonic_stop_distance_for_sensor("back_left", config=config), 0.20)
+        self.assertEqual(ultrasonic_stop_distance_for_sensor("left", config=config), 0.20)
+        self.assertEqual(state.blocked_sensors, ("front_center", "middle_back"))
+        self.assertEqual(apply_ultrasonic_safety(0.08, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_ultrasonic_safety(-0.04, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
 
     def test_ultrasonic_safety_ignores_invalid_and_reports_stale_sensors(self) -> None:
         config = UltrasonicSafetyConfig(stop_distance_m=0.45, stale_timeout_s=0.45)

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+cd "$(dirname "$0")/.."
+
+mkdir -p data/runs/ros_logs data/runs
+
+ROS_DISTRO="${SN15_ROS_DISTRO:-jazzy}"
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
+if [[ -f ros2_ws/install/setup.bash ]]; then
+  source ros2_ws/install/setup.bash
+fi
+
+export ROS_LOG_DIR="${PWD}/data/runs/ros_logs"
+export PYTHONPATH="${PWD}/src:${PYTHONPATH:-}"
+
+exec .venv/bin/python -m sn15_web.teleop_server \
+  --source synthetic \
+  --host 0.0.0.0 \
+  --port 8080 \
+  --canonical-map-dir maps/map_56.yaml

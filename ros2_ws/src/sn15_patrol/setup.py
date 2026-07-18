@@ -15,7 +15,11 @@ setup(
         ),
         (
             f"share/{package_name}/patrol_points",
-            ["patrol_points/default_patrol.txt", "patrol_points/README.md"],
+            [
+                "patrol_points/default_patrol.txt",
+                "patrol_points/service_points.txt",
+                "patrol_points/README.md",
+            ],
         ),
     ],
     install_requires=["setuptools"],

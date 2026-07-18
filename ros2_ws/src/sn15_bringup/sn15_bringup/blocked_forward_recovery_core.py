@@ -7,6 +7,8 @@ import math
 @dataclass(frozen=True)
 class BlockedForwardRecoveryConfig:
     forward_trigger_mps: float = 0.015
+    backup_distance_m: float = 0.20
+    backup_speed_mps: float = 0.04
     angular_speed_radps: float = 0.18
     command_duration_s: float = 0.8
     cooldown_s: float = 0.2
@@ -19,6 +21,10 @@ class BlockedForwardRecoveryConfig:
     def validate(self) -> None:
         if self.forward_trigger_mps <= 0.0:
             raise ValueError("forward_trigger_mps must be positive")
+        if self.backup_distance_m <= 0.0:
+            raise ValueError("backup_distance_m must be positive")
+        if self.backup_speed_mps <= 0.0:
+            raise ValueError("backup_speed_mps must be positive")
         if self.angular_speed_radps <= 0.0:
             raise ValueError("angular_speed_radps must be positive")
         if self.command_duration_s <= 0.0:
@@ -32,10 +38,15 @@ class BlockedForwardRecoveryConfig:
         if self.right_sector_max_rad <= self.right_sector_min_rad:
             raise ValueError("right sector bounds must be increasing")
 
+    @property
+    def backup_duration_s(self) -> float:
+        return self.backup_distance_m / self.backup_speed_mps
+
 
 @dataclass(frozen=True)
 class RecoveryDecision:
     active: bool
+    linear_x_mps: float
     angular_z_radps: float
     reason: str
 
@@ -118,18 +129,21 @@ def recovery_decision(
     now_s: float,
     turn_direction: int,
     config: BlockedForwardRecoveryConfig,
+    blocked_output_linear_x_mps: float | None = None,
 ) -> RecoveryDecision:
     config.validate()
     if now_s <= recovery_active_until_s:
-        direction = 1 if turn_direction >= 0 else -1
-        return RecoveryDecision(True, direction * config.angular_speed_radps, "active_recovery")
+        return RecoveryDecision(True, -config.backup_speed_mps, 0.0, "active_recovery")
     if now_s - last_recovery_end_s < config.cooldown_s:
-        return RecoveryDecision(False, 0.0, "cooldown")
+        return RecoveryDecision(False, 0.0, 0.0, "cooldown")
     if nav_age_s > config.source_timeout_s:
-        return RecoveryDecision(False, 0.0, "nav_stale")
+        return RecoveryDecision(False, 0.0, 0.0, "nav_stale")
     if nav_linear_x_mps < config.forward_trigger_mps:
-        return RecoveryDecision(False, 0.0, "nav_not_forward")
-    if not safety_blocked:
-        return RecoveryDecision(False, 0.0, "not_blocked")
-    direction = 1 if turn_direction >= 0 else -1
-    return RecoveryDecision(True, direction * config.angular_speed_radps, "triggered")
+        return RecoveryDecision(False, 0.0, 0.0, "nav_not_forward")
+    output_blocked = (
+        blocked_output_linear_x_mps is not None
+        and abs(blocked_output_linear_x_mps) < config.forward_trigger_mps
+    )
+    if not safety_blocked and not output_blocked:
+        return RecoveryDecision(False, 0.0, 0.0, "not_blocked")
+    return RecoveryDecision(True, -config.backup_speed_mps, 0.0, "triggered")

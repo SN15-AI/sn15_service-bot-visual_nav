@@ -23,6 +23,8 @@ class BlockedForwardRecovery(Node):
     def __init__(self) -> None:
         super().__init__("sn15_blocked_forward_recovery")
         self.declare_parameter("forward_trigger_mps", 0.015)
+        self.declare_parameter("backup_distance_m", 0.20)
+        self.declare_parameter("backup_speed_mps", 0.04)
         self.declare_parameter("angular_speed_radps", 0.18)
         self.declare_parameter("command_duration_s", 0.8)
         self.declare_parameter("cooldown_s", 0.2)
@@ -30,6 +32,8 @@ class BlockedForwardRecovery(Node):
         self.declare_parameter("publish_period_s", 0.05)
         self.config = BlockedForwardRecoveryConfig(
             forward_trigger_mps=float(self.get_parameter("forward_trigger_mps").value),
+            backup_distance_m=float(self.get_parameter("backup_distance_m").value),
+            backup_speed_mps=float(self.get_parameter("backup_speed_mps").value),
             angular_speed_radps=float(self.get_parameter("angular_speed_radps").value),
             command_duration_s=float(self.get_parameter("command_duration_s").value),
             cooldown_s=float(self.get_parameter("cooldown_s").value),
@@ -38,6 +42,8 @@ class BlockedForwardRecovery(Node):
         self.config.validate()
         self._last_nav_cmd: Twist | None = None
         self._last_nav_s: float | None = None
+        self._last_blocked_cmd: Twist | None = None
+        self._last_blocked_s: float | None = None
         self._safety_blocked = False
         self._scan_ranges: tuple[float, ...] | None = None
         self._scan_angle_min = 0.0
@@ -51,6 +57,7 @@ class BlockedForwardRecovery(Node):
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
         self._state_pub = self.create_publisher(String, "~/state", 10)
         self.create_subscription(Twist, "nav_cmd_vel", self._on_nav_cmd, 10)
+        self.create_subscription(Twist, "blocked_cmd_vel", self._on_blocked_cmd, 10)
         self.create_subscription(String, "safety_state", self._on_safety_state, 10)
         self.create_subscription(LaserScan, "obstacle_scan", self._on_scan, qos_profile_sensor_data)
         self.create_timer(float(self.get_parameter("publish_period_s").value), self._publish)
@@ -59,6 +66,10 @@ class BlockedForwardRecovery(Node):
     def _on_nav_cmd(self, msg: Twist) -> None:
         self._last_nav_cmd = msg
         self._last_nav_s = monotonic()
+
+    def _on_blocked_cmd(self, msg: Twist) -> None:
+        self._last_blocked_cmd = msg
+        self._last_blocked_s = monotonic()
 
     def _on_safety_state(self, msg: String) -> None:
         try:
@@ -82,6 +93,10 @@ class BlockedForwardRecovery(Node):
             self._recovery_active_until_s = 0.0
         nav_age_s = 999.0 if self._last_nav_s is None else now_s - self._last_nav_s
         nav_linear = 0.0 if self._last_nav_cmd is None else float(self._last_nav_cmd.linear.x)
+        blocked_age_s = 999.0 if self._last_blocked_s is None else now_s - self._last_blocked_s
+        blocked_linear = None
+        if self._last_blocked_cmd is not None and blocked_age_s <= self.config.source_timeout_s:
+            blocked_linear = float(self._last_blocked_cmd.linear.x)
         if self._scan_ranges is not None:
             self._turn_direction = choose_turn_direction(
                 self._scan_ranges,
@@ -100,10 +115,12 @@ class BlockedForwardRecovery(Node):
             now_s=now_s,
             turn_direction=self._turn_direction,
             config=self.config,
+            blocked_output_linear_x_mps=blocked_linear,
         )
         if decision.reason == "triggered":
-            self._recovery_active_until_s = now_s + self.config.command_duration_s
+            self._recovery_active_until_s = now_s + self.config.backup_duration_s
         msg = Twist()
+        msg.linear.x = decision.linear_x_mps
         msg.angular.z = decision.angular_z_radps
         self._cmd_pub.publish(msg)
         if decision.reason != self._last_reason:
@@ -113,8 +130,13 @@ class BlockedForwardRecovery(Node):
                     data=json.dumps(
                         {
                             "active": decision.active,
+                            "backup_distance_m": self.config.backup_distance_m,
+                            "backup_duration_s": self.config.backup_duration_s,
+                            "backup_speed_mps": self.config.backup_speed_mps,
                             "angular_z_radps": decision.angular_z_radps,
+                            "linear_x_mps": decision.linear_x_mps,
                             "reason": decision.reason,
+                            "blocked_output_linear_x_mps": blocked_linear,
                             "safety_blocked": self._safety_blocked,
                             "turn_direction": self._turn_direction,
                         },

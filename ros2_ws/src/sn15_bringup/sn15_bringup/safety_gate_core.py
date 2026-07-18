@@ -131,6 +131,8 @@ class UltrasonicReading:
 class UltrasonicSafetyConfig:
     enabled: bool = True
     stop_distance_m: float = 0.45
+    front_stop_distance_m: float | None = None
+    rear_stop_distance_m: float | None = None
     stale_timeout_s: float = 0.45
     trigger_consecutive_readings: int = 2
     release_consecutive_readings: int = 4
@@ -139,6 +141,10 @@ class UltrasonicSafetyConfig:
     def validate(self) -> None:
         if self.stop_distance_m <= 0.0:
             raise ValueError("stop_distance_m must be positive")
+        if self.front_stop_distance_m is not None and self.front_stop_distance_m <= 0.0:
+            raise ValueError("front_stop_distance_m must be positive")
+        if self.rear_stop_distance_m is not None and self.rear_stop_distance_m <= 0.0:
+            raise ValueError("rear_stop_distance_m must be positive")
         if self.stale_timeout_s <= 0.0:
             raise ValueError("stale_timeout_s must be positive")
         if self.trigger_consecutive_readings < 1:
@@ -163,6 +169,25 @@ class UltrasonicSafetyLatchState:
     blocked: bool = False
     trigger_count: int = 0
     release_count: int = 0
+
+
+def ultrasonic_stop_distance_for_sensor(name: str, *, config: UltrasonicSafetyConfig) -> float:
+    config.validate()
+    normalized = name.lower()
+    if "front" in normalized and config.front_stop_distance_m is not None:
+        return config.front_stop_distance_m
+    if _is_rear_or_side_ultrasonic(normalized) and config.rear_stop_distance_m is not None:
+        return config.rear_stop_distance_m
+    return config.stop_distance_m
+
+
+def _is_rear_or_side_ultrasonic(normalized_name: str) -> bool:
+    return (
+        "back" in normalized_name
+        or "rear" in normalized_name
+        or normalized_name in {"left", "right"}
+        or normalized_name.startswith("side")
+    )
 
 
 def update_directional_depth_safety_latch(
@@ -210,7 +235,7 @@ def ultrasonic_safety_state(
         if reading.range_m < reading.min_range_m or reading.range_m > reading.max_range_m:
             continue
         fresh_ranges.append(reading.range_m)
-        if reading.range_m <= config.stop_distance_m:
+        if reading.range_m <= ultrasonic_stop_distance_for_sensor(reading.name, config=config):
             blocked.append(reading.name)
     stale = sorted(set(stale))
     raw_blocked = bool(blocked) or (config.stale_blocks_forward and bool(stale))
@@ -255,7 +280,7 @@ def apply_ultrasonic_safety(
     blocked_sensors = set(ultrasonic_state.blocked_sensors)
     stale_fail_closed = config.stale_blocks_forward and bool(ultrasonic_state.stale_sensors)
     front_blocked = stale_fail_closed or any("front" in name for name in blocked_sensors)
-    rear_blocked = any("back" in name or "rear" in name for name in blocked_sensors)
+    rear_blocked = any(_is_rear_or_side_ultrasonic(name) for name in blocked_sensors)
     left_blocked = "left" in blocked_sensors
     right_blocked = "right" in blocked_sensors
     pure_rotation = abs(linear_x) <= 0.01 and abs(angular_z) > 0.0

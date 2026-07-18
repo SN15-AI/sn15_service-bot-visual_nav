@@ -76,8 +76,8 @@ class BlockedForwardRecoveryCoreTests(TestCase):
         self.assertFalse(safety_state_blocks_forward({"state": "directional_depth_blocked", "raw_linear_x": 0.0}))
         self.assertFalse(safety_state_blocks_forward({"state": "forwarded", "raw_linear_x": 0.08}))
 
-    def test_recovery_triggers_bounded_turn_when_forward_is_blocked(self) -> None:
-        cfg = BlockedForwardRecoveryConfig(angular_speed_radps=0.18)
+    def test_recovery_triggers_bounded_backup_when_forward_is_blocked(self) -> None:
+        cfg = BlockedForwardRecoveryConfig(backup_speed_mps=0.04)
 
         decision = recovery_decision(
             nav_linear_x_mps=0.08,
@@ -91,7 +91,27 @@ class BlockedForwardRecoveryCoreTests(TestCase):
         )
 
         self.assertTrue(decision.active)
-        self.assertEqual(decision.angular_z_radps, -0.18)
+        self.assertEqual(decision.linear_x_mps, -0.04)
+        self.assertEqual(decision.angular_z_radps, 0.0)
+
+    def test_recovery_triggers_when_collision_monitor_holds_forward_nav(self) -> None:
+        cfg = BlockedForwardRecoveryConfig(backup_speed_mps=0.04)
+
+        decision = recovery_decision(
+            nav_linear_x_mps=0.08,
+            nav_age_s=0.1,
+            safety_blocked=False,
+            recovery_active_until_s=0.0,
+            last_recovery_end_s=-10.0,
+            now_s=1.0,
+            turn_direction=1,
+            config=cfg,
+            blocked_output_linear_x_mps=0.0,
+        )
+
+        self.assertTrue(decision.active)
+        self.assertEqual(decision.linear_x_mps, -0.04)
+        self.assertEqual(decision.reason, "triggered")
 
     def test_recovery_does_not_trigger_for_stale_or_clear_nav(self) -> None:
         cfg = BlockedForwardRecoveryConfig(source_timeout_s=0.5)
@@ -121,7 +141,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             ).active
         )
 
-    def test_recovery_respects_cooldown_after_bounded_turn(self) -> None:
+    def test_recovery_respects_cooldown_after_backup(self) -> None:
         cfg = BlockedForwardRecoveryConfig(cooldown_s=0.3)
 
         decision = recovery_decision(

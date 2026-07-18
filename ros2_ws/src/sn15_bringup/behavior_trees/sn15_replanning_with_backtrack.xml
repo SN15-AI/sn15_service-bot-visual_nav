@@ -17,7 +17,7 @@
             <Fallback>
               <ReactiveSequence>
                 <Inverter>
-                  <PathExpiringTimer seconds="8" path="{path}"/>
+                  <PathExpiringTimer seconds="10" path="{path}"/>
                 </Inverter>
                 <Inverter>
                   <GlobalUpdatedGoal/>
@@ -57,7 +57,7 @@
               <ClearEntireCostmap name="ClearLocalCostmap-Recovery" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Recovery" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
-            <BackUp backup_dist="0.30" backup_speed="0.035" time_allowance="12"/>
+            <BackUp backup_dist="0.20" backup_speed="0.035" time_allowance="12"/>
             <Wait wait_duration="1.0"/>
           </RoundRobin>
         </ReactiveFallback>

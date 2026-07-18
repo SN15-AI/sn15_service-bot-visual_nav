@@ -56,6 +56,29 @@ def _shutdown_once_factory():
     return _shutdown_once
 
 
+def _static_base_tf(name: str, x: str, y: str, z: str, yaw: str, child: str, *, condition: IfCondition | None = None) -> Node:
+    return Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name=name,
+        condition=condition,
+        arguments=[
+            "--x",
+            x,
+            "--y",
+            y,
+            "--z",
+            z,
+            "--yaw",
+            yaw,
+            "--frame-id",
+            "base_link",
+            "--child-frame-id",
+            child,
+        ],
+    )
+
+
 def generate_launch_description() -> LaunchDescription:
     shutdown_once = _shutdown_once_factory()
     repo_root = _default_repo_root()
@@ -85,6 +108,7 @@ def generate_launch_description() -> LaunchDescription:
     patrol_auto_start = LaunchConfiguration("patrol_auto_start")
     patrol_startup_delay_s = LaunchConfiguration("patrol_startup_delay_s")
     patrol_wait_at_waypoint_s = LaunchConfiguration("patrol_wait_at_waypoint_s")
+    patrol_named_destination_wait_s = LaunchConfiguration("patrol_named_destination_wait_s")
     patrol_goal_timeout_s = LaunchConfiguration("patrol_goal_timeout_s")
     patrol_loop = LaunchConfiguration("patrol_loop")
     patrol_behavior_tree = LaunchConfiguration("patrol_behavior_tree")
@@ -93,6 +117,7 @@ def generate_launch_description() -> LaunchDescription:
     enable_run_recorder = LaunchConfiguration("enable_run_recorder")
     recorder_output_dir = LaunchConfiguration("recorder_output_dir")
     oak_enable_color = LaunchConfiguration("oak_enable_color")
+    oak_enable_depth = LaunchConfiguration("oak_enable_depth")
     oak_enable_pointcloud = LaunchConfiguration("oak_enable_pointcloud")
     recorder_record_images = LaunchConfiguration("recorder_record_images")
     drive_startup_delay_s = LaunchConfiguration("drive_startup_delay_s")
@@ -118,6 +143,8 @@ def generate_launch_description() -> LaunchDescription:
     navigation_perception_topic = LaunchConfiguration("navigation_perception_topic")
     navigation_perception_type = LaunchConfiguration("navigation_perception_type")
     enable_navigation_supervisor = LaunchConfiguration("enable_navigation_supervisor")
+    enable_obstacle_stop_logger = LaunchConfiguration("enable_obstacle_stop_logger")
+    obstacle_stop_log_path = LaunchConfiguration("obstacle_stop_log_path")
     enable_amcl_jump_guard = LaunchConfiguration("enable_amcl_jump_guard")
     enable_static_map_server = LaunchConfiguration("enable_static_map_server")
     enable_amcl_localization = LaunchConfiguration("enable_amcl_localization")
@@ -164,6 +191,7 @@ def generate_launch_description() -> LaunchDescription:
     enable_nvblox_perception = LaunchConfiguration("enable_nvblox_perception")
     nvblox_params = LaunchConfiguration("nvblox_params")
     enable_ess_depth = LaunchConfiguration("enable_ess_depth")
+    enable_depth_obstacle_scan = LaunchConfiguration("enable_depth_obstacle_scan")
     ess_engine_file_path = LaunchConfiguration("ess_engine_file_path")
     ess_threshold = LaunchConfiguration("ess_threshold")
     ess_input_layer_width = LaunchConfiguration("ess_input_layer_width")
@@ -194,7 +222,7 @@ def generate_launch_description() -> LaunchDescription:
             "imu_from_descr": "true",
             "pointcloud.enable": oak_enable_pointcloud,
             "enable_color": oak_enable_color,
-            "enable_depth": "true",
+            "enable_depth": oak_enable_depth,
             "enable_infra1": "true",
             "enable_infra2": "true",
             "use_rviz": "false",
@@ -819,6 +847,8 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             {
                 "forward_trigger_mps": 0.015,
+                "backup_distance_m": 0.20,
+                "backup_speed_mps": 0.04,
                 "angular_speed_radps": 0.18,
                 "command_duration_s": 0.8,
                 "cooldown_s": 0.2,
@@ -827,7 +857,8 @@ def generate_launch_description() -> LaunchDescription:
             }
         ],
         remappings=[
-            ("nav_cmd_vel", "/sn15/collision_cmd_vel"),
+            ("nav_cmd_vel", "/cmd_vel_smoothed"),
+            ("blocked_cmd_vel", "/sn15/collision_cmd_vel"),
             ("safety_state", "/sn15_safety_gate/state"),
             ("obstacle_scan", localization_scan_topic),
             ("cmd_vel_out", recovery_cmd_vel_topic),
@@ -959,13 +990,15 @@ def generate_launch_description() -> LaunchDescription:
         condition=IfCondition(
             PythonExpression(
                 [
-                    "('",
+                    "'",
+                    enable_depth_obstacle_scan,
+                    "'.lower() in ['true', '1', 'yes'] and (('",
                     use_nav2,
                     "'.lower() in ['true', '1', 'yes']) or ('",
                     enable_mapping_sweep,
                     "'.lower() in ['true', '1', 'yes']) or ('",
                     enable_coverage_sweep,
-                    "'.lower() in ['true', '1', 'yes'])",
+                    "'.lower() in ['true', '1', 'yes']))",
                 ]
             )
         ),
@@ -1130,6 +1163,8 @@ def generate_launch_description() -> LaunchDescription:
                 "directional_depth_release_consecutive_scans": 6,
                 "ultrasonic_safety_enabled": enable_ultrasonic_safety,
                 "ultrasonic_stop_distance_m": 0.25,
+                "ultrasonic_front_stop_distance_m": 0.40,
+                "ultrasonic_rear_stop_distance_m": 0.20,
                 "ultrasonic_default_min_range_m": 0.03,
                 "ultrasonic_default_max_range_m": 4.0,
                 "ultrasonic_stale_timeout_s": 0.45,
@@ -1230,6 +1265,17 @@ def generate_launch_description() -> LaunchDescription:
             }
         ],
     )
+    ultrasonic_tf_condition = IfCondition(PythonExpression(["'", enable_ultrasonic_serial_bridge, "'.lower() in ['true', '1', 'yes']"]))
+    ultrasonic_static_tfs = [
+        _static_base_tf("sn15_front_left_ultrasonic_tf", "0.32", "0.18", "0.18", "0.35", "sn15_ultrasonic_front_left", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_front_center_ultrasonic_tf", "0.34", "0.0", "0.18", "0.0", "sn15_ultrasonic_front_center", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_front_right_ultrasonic_tf", "0.32", "-0.18", "0.18", "-0.35", "sn15_ultrasonic_front_right", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_left_ultrasonic_tf", "-0.04", "0.24", "0.18", "1.5708", "sn15_ultrasonic_left", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_back_left_ultrasonic_tf", "-0.25", "0.18", "0.18", "2.3562", "sn15_ultrasonic_back_left", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_middle_back_ultrasonic_tf", "-0.34", "0.0", "0.18", "3.1416", "sn15_ultrasonic_middle_back", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_back_right_ultrasonic_tf", "-0.25", "-0.18", "0.18", "-2.3562", "sn15_ultrasonic_back_right", condition=ultrasonic_tf_condition),
+        _static_base_tf("sn15_right_ultrasonic_tf", "-0.04", "-0.24", "0.18", "-1.5708", "sn15_ultrasonic_right", condition=ultrasonic_tf_condition),
+    ]
 
     external_imu_tf = Node(
         package="tf2_ros",
@@ -1358,6 +1404,7 @@ def generate_launch_description() -> LaunchDescription:
                 "auto_start": patrol_auto_start,
                 "auto_start_delay_s": patrol_startup_delay_s,
                 "wait_at_waypoint_s": patrol_wait_at_waypoint_s,
+                "named_destination_wait_s": patrol_named_destination_wait_s,
                 "goal_timeout_s": patrol_goal_timeout_s,
                 "loop": patrol_loop,
                 "require_vslam_ready": True,
@@ -1455,6 +1502,36 @@ def generate_launch_description() -> LaunchDescription:
                 "estop_on_unready_after_ready": True,
                 "period_s": 0.2,
                 "state_publish_period_s": 0.5,
+            }
+        ],
+    )
+
+    obstacle_stop_logger = Node(
+        package="sn15_bringup",
+        executable="sn15_obstacle_stop_logger",
+        name="sn15_obstacle_stop_logger",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_obstacle_stop_logger, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "log_path": obstacle_stop_log_path,
+                "rplidar_stop_distance_m": 0.40,
+                "rplidar_x_m": 0.34,
+                "rplidar_yaw_rad": 3.19,
+                "rplidar_front_start_x_m": 0.28,
+                "rplidar_front_half_width_m": 0.34,
+                "ultrasonic_front_stop_distance_m": 0.40,
+                "ultrasonic_rear_stop_distance_m": 0.20,
+                "ultrasonic_sensor_names": [
+                    "front_left",
+                    "front_center",
+                    "front_right",
+                    "left",
+                    "back_left",
+                    "middle_back",
+                    "back_right",
+                    "right",
+                ],
             }
         ],
     )
@@ -1674,6 +1751,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("patrol_auto_start", default_value="False"),
             DeclareLaunchArgument("patrol_startup_delay_s", default_value="3.0"),
             DeclareLaunchArgument("patrol_wait_at_waypoint_s", default_value="1.0"),
+            DeclareLaunchArgument("patrol_named_destination_wait_s", default_value="30.0"),
             DeclareLaunchArgument("patrol_goal_timeout_s", default_value="0.0"),
             DeclareLaunchArgument("patrol_loop", default_value="True"),
             DeclareLaunchArgument(
@@ -1688,6 +1766,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_run_recorder", default_value="False"),
             DeclareLaunchArgument("recorder_output_dir", default_value="data/runs/ros_blackbox"),
             DeclareLaunchArgument("oak_enable_color", default_value="False"),
+            DeclareLaunchArgument("oak_enable_depth", default_value="False"),
             DeclareLaunchArgument("oak_enable_pointcloud", default_value="False"),
             DeclareLaunchArgument("recorder_record_images", default_value="False"),
             DeclareLaunchArgument("drive_startup_delay_s", default_value="6.0"),
@@ -1710,6 +1789,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_learned_freespace_scan", default_value="False"),
             DeclareLaunchArgument("learned_freespace_grid_topic", default_value="/freespace_segmentation/occupancy_grid"),
             DeclareLaunchArgument("enable_ess_depth", default_value="False"),
+            DeclareLaunchArgument("enable_depth_obstacle_scan", default_value="False"),
             DeclareLaunchArgument(
                 "ess_engine_file_path",
                 default_value=PathJoinSubstitution(
@@ -1736,6 +1816,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("navigation_perception_topic", default_value="/sn15/localization_scan"),
             DeclareLaunchArgument("navigation_perception_type", default_value="scan"),
             DeclareLaunchArgument("enable_navigation_supervisor", default_value="True"),
+            DeclareLaunchArgument("enable_obstacle_stop_logger", default_value="True"),
+            DeclareLaunchArgument("obstacle_stop_log_path", default_value="data/runs/obstacle_stop_test/latest.jsonl"),
             DeclareLaunchArgument("enable_amcl_jump_guard", default_value="True"),
             DeclareLaunchArgument("enable_static_map_server", default_value="True"),
             DeclareLaunchArgument("enable_amcl_localization", default_value="True"),
@@ -1835,7 +1917,7 @@ def generate_launch_description() -> LaunchDescription:
                 "rear_ultrasonic_serial_port",
                 default_value="/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0",
             ),
-            DeclareLaunchArgument("enable_nvblox_perception", default_value="True"),
+            DeclareLaunchArgument("enable_nvblox_perception", default_value="False"),
             DeclareLaunchArgument(
                 "nvblox_params",
                 default_value=PathJoinSubstitution([FindPackageShare("sn15_bringup"), "config", "sn15_nvblox.yaml"]),
@@ -1846,6 +1928,7 @@ def generate_launch_description() -> LaunchDescription:
             rplidar,
             front_ultrasonic_serial_bridge,
             rear_ultrasonic_serial_bridge,
+            *ultrasonic_static_tfs,
             external_imu_tf,
             external_imu,
             cmd_vel_mux,
@@ -1871,8 +1954,7 @@ def generate_launch_description() -> LaunchDescription:
                                     LogInfo(
                                         msg=(
                                             "SN15 odometry startup window complete; safety gate is already running; "
-                                            "starting OAK hardware depth, optional GPU stereo diagnostics, "
-                                            "Nav2, mission, recorder, and RViz"
+                                            "starting optional depth perception, Nav2, mission, recorder, and RViz"
                                         )
                                     ),
                                     left_ess_camera_info_sanitizer,
@@ -1897,17 +1979,23 @@ def generate_launch_description() -> LaunchDescription:
                                     TimerAction(
                                         period=nvblox_activation_delay_s,
                                         actions=[
-                                            LogInfo(msg="SN15 static map and depth startup window complete; starting nvblox perception before Nav2"),
+                                            LogInfo(
+                                                msg=(
+                                                    "SN15 static map and optional perception startup window complete; "
+                                                    "starting optional nvblox perception before Nav2"
+                                                )
+                                            ),
                                             nvblox_perception,
                                             TimerAction(
                                                 period=nav2_activation_delay_s,
                                                 actions=[
-                                                    LogInfo(msg="SN15 nvblox startup window complete; starting Nav2 lifecycle stack"),
+                                                    LogInfo(msg="SN15 optional nvblox startup window complete; starting Nav2 lifecycle stack"),
                                                     nav2,
                                                     manual_teleop_relay,
                                                     blocked_forward_recovery,
                                                     home_navigator,
                                                     navigation_supervisor,
+                                                    obstacle_stop_logger,
                                                     amcl_jump_guard,
                                                     round_trip_mission,
                                                     patrol_mission,

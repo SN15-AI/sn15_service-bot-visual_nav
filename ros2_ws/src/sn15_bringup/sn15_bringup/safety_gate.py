@@ -66,6 +66,8 @@ class SafetyCmdVelGate(Node):
         self.declare_parameter("directional_depth_release_consecutive_scans", 6)
         self.declare_parameter("ultrasonic_safety_enabled", True)
         self.declare_parameter("ultrasonic_stop_distance_m", 0.45)
+        self.declare_parameter("ultrasonic_front_stop_distance_m", 0.40)
+        self.declare_parameter("ultrasonic_rear_stop_distance_m", 0.20)
         self.declare_parameter("ultrasonic_default_min_range_m", 0.03)
         self.declare_parameter("ultrasonic_default_max_range_m", 4.0)
         self.declare_parameter("ultrasonic_stale_timeout_s", 0.45)
@@ -109,6 +111,8 @@ class SafetyCmdVelGate(Node):
         self.ultrasonic_config = UltrasonicSafetyConfig(
             enabled=bool(self.get_parameter("ultrasonic_safety_enabled").value),
             stop_distance_m=float(self.get_parameter("ultrasonic_stop_distance_m").value),
+            front_stop_distance_m=float(self.get_parameter("ultrasonic_front_stop_distance_m").value),
+            rear_stop_distance_m=float(self.get_parameter("ultrasonic_rear_stop_distance_m").value),
             stale_timeout_s=float(self.get_parameter("ultrasonic_stale_timeout_s").value),
             stale_blocks_forward=bool(self.get_parameter("ultrasonic_stale_blocks_forward").value),
             trigger_consecutive_readings=int(self.get_parameter("ultrasonic_trigger_consecutive_readings").value),

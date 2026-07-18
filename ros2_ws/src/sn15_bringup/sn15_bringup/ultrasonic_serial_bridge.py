@@ -55,6 +55,7 @@ class UltrasonicSerialBridge(Node):
         self._lines_received = 0
         self._valid_samples = 0
         self._invalid_lines = 0
+        self._last_invalid_line = ""
         self._last_valid_wall_s: float | None = None
         self._last_error = ""
         self._last_state_publish_s = 0.0
@@ -100,6 +101,7 @@ class UltrasonicSerialBridge(Node):
         values = parse_ultrasonic_csv_line(line, config=self.config)
         if values is None:
             self._invalid_lines += 1
+            self._last_invalid_line = line.strip()[:160]
             return
         self._valid_samples += 1
         self._last_valid_wall_s = monotonic()
@@ -124,6 +126,7 @@ class UltrasonicSerialBridge(Node):
             "lines_received": self._lines_received,
             "valid_samples": self._valid_samples,
             "invalid_lines": self._invalid_lines,
+            "last_invalid_line": self._last_invalid_line,
             "sensor_names": list(self.config.sensor_names),
             "last_valid_age_s": age_s,
             "last_error": self._last_error,
