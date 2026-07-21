@@ -101,6 +101,95 @@
         box-shadow: 0 0 0 2px rgba(217, 75, 75, 0.28) inset;
       }
 
+      body.role-waiter .admin-only {
+        display: none !important;
+      }
+
+      .role-gate {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: grid;
+        place-items: center;
+        padding: 18px;
+        background: rgba(10, 14, 18, 0.94);
+      }
+
+      .role-gate.hidden {
+        display: none;
+      }
+
+      .role-card {
+        width: min(760px, 100%);
+        display: grid;
+        gap: 16px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #111820;
+      }
+
+      .role-card h2 {
+        margin: 0;
+        font-size: 24px;
+      }
+
+      .role-card p {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .role-options {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .role-option {
+        display: grid;
+        gap: 10px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      .role-option strong {
+        font-size: 18px;
+      }
+
+      .role-option label {
+        display: grid;
+        gap: 4px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .role-option input {
+        min-height: 38px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #0b1014;
+        color: var(--text);
+        padding: 0 10px;
+        font: inherit;
+        text-transform: none;
+      }
+
+      .role-error {
+        min-height: 20px;
+        color: var(--danger);
+        font-weight: 800;
+      }
+
+      @media (max-width: 760px) {
+        .role-options {
+          grid-template-columns: 1fr;
+        }
+      }
+
       @keyframes button-spin {
         to {
           transform: rotate(360deg);
@@ -1195,6 +1284,7 @@
             <button id="tab-maps" class="tab" role="tab">Maps</button>
           </div>
           <button id="toggle-side" class="icon-button" title="Toggle map and controls panel" aria-label="Toggle map and controls panel">◧</button>
+          <button id="role-switch" class="tab">Role</button>
           <span id="alive-pill" class="pill danger">disconnected</span>
         </div>
       </header>
@@ -1277,6 +1367,17 @@
             </div>
           </div>
           <div id="canonical-summary" class="current-map-panel current-map-empty">No navigation map loaded yet.</div>
+          <section class="panel admin-only">
+            <div class="label-row">
+              <strong>Launch Info + Errors</strong>
+              <span id="map-stack-state">idle</span>
+            </div>
+            <div class="metrics">
+              <div class="metric"><span>Patrol topic</span><strong id="map-stack-topic">unchecked</strong></div>
+              <div class="metric"><span>Launch log</span><strong id="map-stack-log">n/a</strong></div>
+            </div>
+            <div id="map-stack-message" class="command-log">Start the stack first if ROS nodes or RViz are not running.</div>
+          </section>
         </section>
         <section class="editor-page">
           <aside class="editor-tools">
@@ -1404,7 +1505,7 @@
               <span class="service-icon">S</span>
               <span>Service</span>
             </button>
-            <button id="service-nav-assign" class="service-nav-button">
+            <button id="service-nav-assign" class="service-nav-button admin-only">
               <span class="service-icon">A</span>
               <span>Assign Patrol Points</span>
             </button>
@@ -1412,7 +1513,7 @@
               <span class="service-icon">P</span>
               <span>Patrolling</span>
             </button>
-            <section class="panel">
+            <section class="panel admin-only">
               <div class="label-row">
                 <strong>Robot State</strong>
                 <span id="service-state">idle</span>
@@ -1482,26 +1583,26 @@
                   </div>
                   <div class="metrics">
                     <div class="metric"><span>Patrol topic</span><strong id="service-stack-topic">unchecked</strong></div>
-                    <div class="metric"><span>Launch log</span><strong id="service-stack-log">n/a</strong></div>
+                    <div class="metric admin-only"><span>Launch log</span><strong id="service-stack-log">n/a</strong></div>
                   </div>
-                  <div id="service-stack-message" class="command-log">Start the stack first if ROS nodes or RViz are not running.</div>
+                  <div id="service-stack-message" class="command-log admin-only">Start the stack first if ROS nodes or RViz are not running.</div>
                 </section>
                 <section class="service-panel">
                   <div class="label-row">
                     <strong>Service Modes</strong>
-                    <span id="service-flow-label">t1 -> counter -> kitchen</span>
+                    <span id="service-flow-label">table -> counter -> kitchen</span>
                   </div>
                   <div class="mode-grid">
-                    <button class="mode-card active" data-service-mode="mode1">Mode 1<span>t1 -> counter -> kitchen</span></button>
-                    <button class="mode-card" data-service-mode="mode2">Mode 2<span>t1-t10 -> counter -> kitchen</span></button>
-                    <button class="mode-card" data-service-mode="mode3">Mode 3<span>t1 -> kitchen</span></button>
-                    <button class="mode-card" data-service-mode="mode4">Mode 4<span>t1-t10 -> kitchen</span></button>
+                    <button class="mode-card active" data-service-mode="mode1">Mode 1<span>table -> counter -> kitchen</span></button>
+                    <button class="mode-card" data-service-mode="mode2">Mode 2<span>table -> table -> counter -> kitchen</span></button>
+                    <button class="mode-card" data-service-mode="mode3">Mode 3<span>table -> kitchen</span></button>
+                    <button class="mode-card" data-service-mode="mode4">Mode 4<span>table -> table -> kitchen</span></button>
                   </div>
                 </section>
                 <section class="service-panel">
                   <div class="label-row">
                     <strong>Tables</strong>
-                    <span id="service-selected-tables">t1</span>
+                    <span id="service-selected-tables">select table</span>
                   </div>
                   <div id="service-table-grid" class="table-grid"></div>
                 </section>
@@ -1522,7 +1623,7 @@
                 <section class="service-panel">
                   <div class="label-row">
                     <strong>Active Flow</strong>
-                    <span id="service-command-preview">mode1:t1</span>
+                    <span id="service-command-preview">select table</span>
                   </div>
                   <div id="service-flow-steps" class="flow-steps"></div>
                   <div class="activity-card" id="service-activity-card">
@@ -1537,7 +1638,7 @@
                 </section>
               </div>
             </div>
-            <div id="service-assign-view" class="service-mode-view hidden">
+            <div id="service-assign-view" class="service-mode-view hidden admin-only">
               <div class="terminal-title">
                 <div>
                   <small>Patrol Assignment</small>
@@ -1598,12 +1699,42 @@
       </div>
       <img id="modal-map" alt="Full generated floor map" />
     </div>
+    <div id="role-gate" class="role-gate" role="dialog" aria-modal="true" aria-label="Choose access role">
+      <div class="role-card">
+        <div>
+          <h2>SN15 Access</h2>
+          <p>Waiter access is for service and patrol. Admin access includes diagnostics, launch logs, stack controls, and point assignment.</p>
+        </div>
+        <div class="role-options">
+          <section class="role-option">
+            <strong>Waiter</strong>
+            <p>Use Service and Patrolling only.</p>
+            <button class="ok" id="role-waiter">Continue as Waiter</button>
+          </section>
+          <section class="role-option">
+            <strong>Admin</strong>
+            <label>
+              Username
+              <input id="admin-username" autocomplete="username" />
+            </label>
+            <label>
+              Password
+              <input id="admin-password" type="password" autocomplete="current-password" />
+            </label>
+            <button class="ok" id="role-admin-login">Admin Login</button>
+          </section>
+        </div>
+        <div id="role-error" class="role-error"></div>
+      </div>
+    </div>
     <script>
+      const ADMIN_USERNAME = "admin";
+      const ADMIN_PASSWORD = "sn15admin";
       const video = document.getElementById("video");
       const map = document.getElementById("map");
       const state = {
-        maxLinear: 0.05,
-        maxAngular: 0.12,
+        maxLinear: 0.8,
+        maxAngular: 1.0,
         linear: 0,
         angular: 0,
         keys: new Set(),
@@ -1617,6 +1748,7 @@
         streamReconnectRequested: false,
         sidebarCollapsed: false,
         activeTab: "service",
+        accessRole: "",
         canonical: null,
         annotations: { format: "sn15_map_annotations_v1", zones: [], goals: [] },
         livePose: { available: false },
@@ -1628,7 +1760,7 @@
         serviceRobot: { state: "idle", message: "service robot bridge is ready", last_command: "", last_flow: "" },
         serviceRobotView: "service",
         serviceRobotMode: "mode1",
-        serviceRobotTables: new Set(["t1"]),
+        serviceRobotTables: new Set(),
         serviceActivity: { title: "Waiting in kitchen", detail: "Select a mode and table, then press Start Service.", timer: "--:--", progress: 0, currentStep: "", severity: "" },
         serviceActivityWatch: { key: "", distance: null, lastProgressMs: 0, warningShown: false },
         serviceStatusPollInFlight: false,
@@ -1707,6 +1839,39 @@
             console.error(error);
           });
         });
+      }
+
+      function isAdminRole() {
+        return state.accessRole === "admin";
+      }
+
+      function showRoleGate(message = "") {
+        const gate = document.getElementById("role-gate");
+        const errorEl = document.getElementById("role-error");
+        if (errorEl) errorEl.textContent = message;
+        if (gate) gate.classList.remove("hidden");
+        document.getElementById("admin-password").value = "";
+      }
+
+      function setAccessRole(role) {
+        state.accessRole = role === "admin" ? "admin" : "waiter";
+        document.body.classList.toggle("role-admin", isAdminRole());
+        document.body.classList.toggle("role-waiter", !isAdminRole());
+        document.getElementById("role-switch").textContent = isAdminRole() ? "Admin" : "Waiter";
+        document.getElementById("role-gate").classList.add("hidden");
+        if (!isAdminRole()) {
+          if (state.serviceRobotView === "assign") showServiceView("service");
+        }
+      }
+
+      function loginAdmin() {
+        const username = document.getElementById("admin-username").value.trim();
+        const password = document.getElementById("admin-password").value;
+        if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
+          setAccessRole("admin");
+          return;
+        }
+        showRoleGate("Invalid admin username or password.");
       }
 
       function connectControl() {
@@ -1856,8 +2021,10 @@
         document.getElementById("tab-service").classList.toggle("active", name === "service");
         document.getElementById("tab-maps").classList.toggle("active", name === "maps");
         if (editorTab) editorTab.classList.toggle("active", name === "editor");
-        if (name === "maps") {
+        if (name === "maps" && isAdminRole()) {
           refreshRobotStackStatus();
+        }
+        if (name === "maps") {
           loadMaps();
         }
         if (name === "editor") loadMapEditor();
@@ -3075,7 +3242,7 @@
         const stackMessage = payload.failure_summary || payload.message || payload.graph_message || "status unavailable";
         const messageClass =
           stackState === "error" ? "command-log danger" : stackState === "starting" ? "command-log warn" : "command-log";
-        for (const prefix of ["service", "assign"]) {
+        for (const prefix of ["map", "service", "assign"]) {
           const stateEl = document.getElementById(`${prefix}-stack-state`);
           const topicEl = document.getElementById(`${prefix}-stack-topic`);
           const logEl = document.getElementById(`${prefix}-stack-log`);
@@ -3087,13 +3254,18 @@
             logEl.title = payload.log_path || "";
           }
           if (messageEl) {
+            const isPrivateMessage = messageEl.classList.contains("admin-only");
             messageEl.textContent = stackMessage;
-            messageEl.className = messageClass;
+            messageEl.className = `${messageClass}${isPrivateMessage ? " admin-only" : ""}`;
           }
         }
       }
 
       function showServiceView(name) {
+        if (name === "assign" && !isAdminRole()) {
+          showRoleGate("Admin login is required to assign patrol points.");
+          name = "service";
+        }
         state.serviceRobotView = name;
         document.getElementById("service-nav-patrol").classList.toggle("active", name === "patrol");
         document.getElementById("service-nav-service").classList.toggle("active", name === "service");
@@ -3228,10 +3400,10 @@
 
       function serviceModeDescription(mode) {
         const descriptions = {
-          mode1: "t1 -> counter -> kitchen",
-          mode2: "t1-t10 -> counter -> kitchen",
-          mode3: "t1 -> kitchen",
-          mode4: "t1-t10 -> kitchen"
+          mode1: "table -> counter -> kitchen",
+          mode2: "table -> table -> counter -> kitchen",
+          mode3: "table -> kitchen",
+          mode4: "table -> table -> kitchen"
         };
         return descriptions[mode] || "select mode";
       }
@@ -3251,11 +3423,10 @@
       function syncSelectedServiceTables() {
         const enabled = enabledServiceTables();
         const enabledSet = new Set(enabled);
-        let selected = Array.from(state.serviceRobotTables).filter((table) => enabledSet.has(table)).sort(tableSort);
-        if (!modeAllowsMultipleTables(state.serviceRobotMode)) {
-          selected = [selected[0] || enabled[0]];
+        let selected = Array.from(state.serviceRobotTables).filter((table) => enabledSet.has(table));
+        if (!modeAllowsMultipleTables(state.serviceRobotMode) && selected.length > 1) {
+          selected = [selected[0]];
         }
-        if (!selected.length) selected = [enabled[0]];
         state.serviceRobotTables = new Set(selected);
       }
 
@@ -3281,9 +3452,9 @@
         }
         document.getElementById("service-mode-pill").textContent = state.serviceRobotMode;
         document.getElementById("service-flow-label").textContent = serviceModeDescription(state.serviceRobotMode);
-        const tables = Array.from(state.serviceRobotTables).sort(tableSort);
+        const tables = selectedServiceTables();
         document.getElementById("service-selected-tables").textContent = tables.join(", ") || "select table";
-        document.getElementById("service-command-preview").textContent = `${state.serviceRobotMode}:${tables.join(",")}`;
+        document.getElementById("service-command-preview").textContent = tables.length ? `${state.serviceRobotMode}:${tables.join(",")}` : "select table";
         for (const button of document.querySelectorAll(".table-button")) {
           button.classList.toggle("active", state.serviceRobotTables.has(button.dataset.table));
         }
@@ -3294,19 +3465,25 @@
           const step = document.createElement("span");
           step.className = "step-chip";
           step.dataset.step = item;
-          step.textContent = item;
+          step.textContent = serviceWaypointDisplay(item);
           flowEl.appendChild(step);
         }
         renderServiceActivity();
       }
 
       function buildServiceFlowSteps() {
-        const tables = Array.from(state.serviceRobotTables).sort(tableSort);
+        const tables = selectedServiceTables();
+        if (!tables.length) return ["select table"];
         if (state.serviceRobotMode === "mode1") return [...tables, "counter", "kitchen"];
         if (state.serviceRobotMode === "mode2") return [...tables, "counter", "kitchen"];
         if (state.serviceRobotMode === "mode3") return [...tables, "kitchen"];
         if (state.serviceRobotMode === "mode4") return [...tables, "kitchen"];
         return ["select mode"];
+      }
+
+      function selectedServiceTables() {
+        const tables = Array.from(state.serviceRobotTables);
+        return modeAllowsMultipleTables(state.serviceRobotMode) ? tables : tables.slice(0, 1);
       }
 
       function tableDisplayName(table) {
@@ -3333,6 +3510,45 @@
 
       function isTableStep(step) {
         return /^t\d+$/.test(normalizeServiceStep(step));
+      }
+
+      function waiterSupportMessage() {
+        return "Service needs admin support. Please contact admin.";
+      }
+
+      function patrolPointByName(name) {
+        const normalized = normalizeServiceStep(name);
+        return (state.patrolPoints.points || []).find((point) => normalizeServiceStep(point.name) === normalized) || null;
+      }
+
+      function serviceDistanceToPoint(name) {
+        const pose = state.livePose || {};
+        const point = patrolPointByName(name);
+        if (!point || !pose.available || pose.x_m == null || pose.y_m == null) return null;
+        const x = Number(point.x_m);
+        const y = Number(point.y_m);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        return Math.hypot(Number(pose.x_m) - x, Number(pose.y_m) - y);
+      }
+
+      function robotIsAtServiceHome() {
+        const kitchenDistance = serviceDistanceToPoint("kitchen");
+        if (Number.isFinite(kitchenDistance) && kitchenDistance <= 0.45) return true;
+        const pose = state.livePose || {};
+        if (!pose.available || pose.x_m == null || pose.y_m == null) return false;
+        const originDistance = Math.hypot(Number(pose.x_m), Number(pose.y_m));
+        return Number.isFinite(originDistance) && originDistance <= 0.45;
+      }
+
+      function resetServiceActivityToKitchen(detail = "Robot is at the kitchen/home point.") {
+        resetServiceActivityWatch("kitchen");
+        setServiceActivityMessage("Waiting in kitchen", detail, "kitchen");
+      }
+
+      function serviceCommandIsActive(payload = state.serviceRobot) {
+        const statusText = String(payload?.state || "");
+        const command = String(payload?.last_command || "").trim().toLowerCase();
+        return statusText === "active" && command && !["stop", "kitchen"].includes(command);
       }
 
       function setServiceActivityMessage(title, detail, currentStep = "", severity = "") {
@@ -3399,6 +3615,10 @@
       function updateServiceActivityFromMission(mission) {
         if (!mission || typeof mission !== "object") return;
         const missionState = String(mission.state || "");
+        if (robotIsAtServiceHome() && ["", "idle", "finished", "stopped", "canceled", "cancelled", "failed"].includes(missionState)) {
+          resetServiceActivityToKitchen("Robot is at the kitchen/home point.");
+          return;
+        }
         const waypoint = mission.waypoint || mission.current_waypoint || {};
         const waypointName = String(waypoint.name || "");
         const step = normalizeServiceStep(waypointName);
@@ -3453,12 +3673,21 @@
         }
 
         if (missionState === "finished") {
-          resetServiceActivityWatch("finished");
-          setServiceActivityMessage("Service flow complete at kitchen 🙂", "Ready for the next table command.", "kitchen");
+          resetServiceActivityToKitchen("Service flow complete. Ready for the next table command.");
           return;
         }
 
-        if (["rejected", "failed", "stopped"].includes(missionState)) {
+        if (["stopped", "canceled", "cancelled"].includes(missionState)) {
+          if (robotIsAtServiceHome()) {
+            resetServiceActivityToKitchen("Service stopped at the kitchen/home point.");
+          } else {
+            resetServiceActivityWatch(missionState);
+            setServiceActivityMessage("Service stopped", "Waiting for the next command.", step);
+          }
+          return;
+        }
+
+        if (["rejected", "failed"].includes(missionState)) {
           resetServiceActivityWatch(missionState);
           setServiceActivityMessage(`Robot ${missionState}`, serviceRecoveryDetail(mission), step, "danger");
         }
@@ -3486,6 +3715,10 @@
         let progress = Number(activity.progress || 0);
         let currentStep = activity.currentStep || "";
         let severity = activity.severity || "";
+        if (!isAdminRole() && severity) {
+          title = waiterSupportMessage();
+          detail = "An admin can check launch status and logs.";
+        }
 
         titleEl.textContent = title;
         timerEl.textContent = timer;
@@ -3510,8 +3743,8 @@
       function selectServiceMode(mode) {
         state.serviceRobotMode = mode;
         if (!modeAllowsMultipleTables(mode)) {
-          const first = Array.from(state.serviceRobotTables).sort(tableSort)[0] || enabledServiceTables()[0];
-          state.serviceRobotTables = new Set([first]);
+          const first = Array.from(state.serviceRobotTables)[0];
+          state.serviceRobotTables = first ? new Set([first]) : new Set();
         }
         renderServiceRobotControls();
       }
@@ -3536,8 +3769,14 @@
         const payload = await response.json();
         if (!response.ok) {
           updateServiceRobotStatus(payload);
-          setServiceActivityMessage(`Command failed: ${payload.error || payload.message || response.statusText}`, "Check ROS topic and stack status.", "");
-          alert(`Service robot command failed: ${payload.error || payload.message || response.statusText}`);
+          const detail = payload.error || payload.message || response.statusText;
+          if (isAdminRole()) {
+            setServiceActivityMessage(`Command failed: ${detail}`, "Check ROS topic and stack status.", "");
+            alert(`Service robot command failed: ${detail}`);
+          } else {
+            setServiceActivityMessage(waiterSupportMessage(), "An admin can check launch status and logs.", "", "danger");
+            alert(waiterSupportMessage());
+          }
           return payload;
         }
         updateServiceRobotStatus(payload);
@@ -3548,8 +3787,8 @@
       function applyServiceActivityForRequest(path, body, payload) {
         if (!payload || payload.state === "error") return;
         if (path.endsWith("/service") && body) {
-          const tables = Array.isArray(body.tables) ? body.tables.slice().sort(tableSort) : [];
-          const firstStep = tables[0] || enabledServiceTables()[0] || "";
+          const tables = Array.isArray(body.tables) ? body.tables.slice() : [];
+          const firstStep = tables[0] || "";
           setServiceActivityMessage(
             "Service command accepted 🙂",
             "Waiting for robot mission state from ROS.",
@@ -3609,6 +3848,8 @@
         document.getElementById("service-message").textContent = message;
         if (payload.mission_state_available && payload.mission_state) {
           updateServiceActivityFromMission(payload.mission_state);
+        } else if (statusText === "idle" || (!serviceCommandIsActive(payload) && robotIsAtServiceHome())) {
+          resetServiceActivityToKitchen("Robot is at the kitchen/home point.");
         }
         if (!(state.serviceActivity && (state.serviceActivity.active || state.serviceActivity.title))) {
           document.getElementById("service-service-message").textContent = message;
@@ -3646,7 +3887,7 @@
         bindActionButton("btn-service-dispatch", () => {
           return serviceRobotRequest("/api/service-robot/service", {
             mode: state.serviceRobotMode,
-            tables: Array.from(state.serviceRobotTables).sort(tableSort)
+            tables: selectedServiceTables()
           });
         });
         bindActionButton("btn-service-kitchen", () => serviceRobotRequest("/api/service-robot/kitchen"));
@@ -3776,6 +4017,12 @@
       document.getElementById("tab-service").addEventListener("click", () => showTab("service"));
       if (editorTab) editorTab.addEventListener("click", () => showTab("editor"));
       document.getElementById("tab-maps").addEventListener("click", () => showTab("maps"));
+      document.getElementById("role-switch").addEventListener("click", () => showRoleGate());
+      document.getElementById("role-waiter").addEventListener("click", () => setAccessRole("waiter"));
+      document.getElementById("role-admin-login").addEventListener("click", loginAdmin);
+      document.getElementById("admin-password").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") loginAdmin();
+      });
       bindActionButton("btn-map-start-stack", () => startRobotStack({ refreshMap: true }));
       bindActionButton("btn-map-kill-stack", killRobotStack);
       bindActionButton("refresh-maps", loadMaps);

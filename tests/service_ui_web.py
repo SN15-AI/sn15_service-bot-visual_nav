@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import signal
 import tempfile
 import unittest
@@ -382,6 +383,7 @@ class NavigationMissionManagerTests(unittest.TestCase):
             survey_recorder=SimpleNamespace(status=lambda: {"active": False}),
             live_pose=pose,
         )
+        manager.RECOVERY_OBSTACLE_WAIT_S = 0.0
 
         recovered = manager._attempt_local_recovery(target=MapPoint(1.0, -1.0), attempt=0)
 
@@ -389,6 +391,73 @@ class NavigationMissionManagerTests(unittest.TestCase):
         self.assertTrue(recovered.recovered)
         self.assertTrue(any(linear == 0.0 and angular < 0.0 and source == "autonomous_recovery" for linear, angular, source in drive.commands))
         self.assertEqual(manager._navigation_safety_issue(), "")
+
+    def test_local_recovery_waits_for_sudden_obstacle_to_clear_before_pivot(self) -> None:
+        blocked = OccupancyGrid(width=80, height=80, resolution_m=0.05, origin_x_m=0.0, origin_y_m=-2.0)
+        blocked.set(blocked.world_to_cell(SimpleNamespace(x=0.35, y=0.18)), OCCUPIED)
+        clear = OccupancyGrid(width=80, height=80, resolution_m=0.05, origin_x_m=0.0, origin_y_m=-2.0)
+        snapshots_seen = {"count": 0}
+
+        def snapshot() -> dict[str, object]:
+            snapshots_seen["count"] += 1
+            return {
+                "status": {"running": True},
+                "projection": {"nearest_obstacle_m": 1.0, "occupied_cells": 1, "valid_depth_pixels": 100},
+                "grid": blocked if snapshots_seen["count"] < 3 else clear,
+            }
+
+        class FakeDrive:
+            real_drive = True
+            max_angular_radps = 1.0
+
+            def __init__(self) -> None:
+                self.commands: list[tuple[float, float, str]] = []
+
+            def command(self, linear: float, angular: float, source: str) -> dict[str, object]:
+                self.commands.append((linear, angular, source))
+                return {}
+
+            def stop(self, *, reason: str = "operator_stop") -> dict[str, object]:
+                self.commands.append((0.0, 0.0, reason))
+                return {}
+
+        pose = LiveMapPose()
+        pose.set_pose(0.0, 0.0, 0.0, source="isaac_ros_visual_slam_map")
+        pose.set_pose(0.0, 0.0, 0.0, source="isaac_ros_visual_slam_map")
+        drive = FakeDrive()
+        manager = NavigationMissionManager(
+            config=WebTeleopConfig(
+                source="synthetic",
+                real_drive=True,
+                autonomous_navigation=True,
+                navigation_confirm=NavigationMissionManager.REQUIRED_CONFIRM,
+            ),
+            vision=SimpleNamespace(
+                vslam_publisher=SimpleNamespace(
+                    enabled=True,
+                    status=lambda: {
+                        "started": True,
+                        "isaac_running": True,
+                        "stereo_age_s": 0.1,
+                        "stereo_rate_hz": 8.0,
+                        "max_recent_stereo_interval_s": 0.1,
+                    },
+                ),
+                snapshot=snapshot,
+            ),
+            drive=drive,
+            survey_recorder=SimpleNamespace(status=lambda: {"active": False}),
+            live_pose=pose,
+        )
+        manager.RECOVERY_OBSTACLE_WAIT_S = 0.05
+        manager.RECOVERY_WAIT_POLL_S = 0.001
+
+        recovered = manager._attempt_local_recovery(target=MapPoint(1.0, -1.0), attempt=0)
+
+        self.assertTrue(recovered.recovered)
+        self.assertEqual(recovered.attempts, 0)
+        self.assertTrue(any(source == "navigation_obstacle_wait" for _, _, source in drive.commands))
+        self.assertFalse(any(source == "autonomous_recovery" for _, _, source in drive.commands))
 
     def test_autonomous_mission_owns_drive_until_finished_or_aborted(self) -> None:
         manager = NavigationMissionManager(
@@ -483,6 +552,7 @@ class NavigationMissionManagerTests(unittest.TestCase):
             live_pose=pose,
         )
         manager.RECOVERY_TURN_RAD = 0.01
+        manager.RECOVERY_OBSTACLE_WAIT_S = 0.0
         manager.RECOVERY_RECHECK_SETTLE_S = 0.0
 
         manager._execute_round_trip([MapPoint(0.09, -0.09)])
@@ -547,6 +617,32 @@ class PatrolServiceManagerTests(unittest.TestCase):
         self.assertTrue(status["mission_state_available"])
         self.assertEqual(status["mission_state"]["state"], "waiting_at_waypoint")
         self.assertEqual(status["mission_state"]["wait_remaining_s"], 18.5)
+
+    def test_status_uses_idle_when_latest_mission_is_inactive(self) -> None:
+        mission_state = {
+            "active": False,
+            "state": "idle",
+            "current_waypoint": {"name": "t3"},
+        }
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:3] == ["ros2", "topic", "pub"]:
+                return SimpleNamespace(returncode=0, stdout="published\n", stderr="")
+            if args[:3] == ["ros2", "topic", "info"]:
+                return SimpleNamespace(returncode=0, stdout=TOPIC_INFO_WITH_SUBSCRIBER, stderr="")
+            if args[:3] == ["ros2", "topic", "echo"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps(mission_state) + "\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="unexpected command")
+
+        manager = PatrolServiceManager(command_runner=runner)
+        manager.stop()
+
+        status = manager.status(check_graph=True)
+
+        self.assertEqual(status["state"], "idle")
+        self.assertEqual(status["message"], "mission state: idle")
+        self.assertEqual(status["last_command"], "stop")
+        self.assertTrue(status["mission_state_available"])
 
     def test_single_table_modes_reject_multiple_tables(self) -> None:
         manager = PatrolServiceManager(command_runner=lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""))
@@ -726,7 +822,7 @@ class RobotStackManagerTests(unittest.TestCase):
         self.assertEqual(status["state"], "error")
         self.assertIn("CANalyst-II USB adapter is not detected", status["message"])
 
-    def test_status_discovers_latest_canalyst_failure_after_dashboard_restart(self) -> None:
+    def test_status_ignores_old_failure_log_after_dashboard_restart_when_stack_is_idle(self) -> None:
         root = Path(tempfile.mkdtemp())
         log_dir = root / "data" / "runs" / "ros_logs"
         log_dir.mkdir(parents=True)
@@ -742,9 +838,86 @@ class RobotStackManagerTests(unittest.TestCase):
 
         status = manager.status(check_graph=True)
 
+        self.assertEqual(status["state"], "idle")
+        self.assertEqual(status["message"], "robot stack has not been launched from the dashboard")
+        self.assertEqual(status["log_path"], "")
+
+    def test_status_summarizes_missing_motor_feedback_failure(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        script = root / "launch_stack"
+        script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+        log_dir = root / "data" / "runs" / "ros_logs"
+        log_dir.mkdir(parents=True)
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=1, stdout="", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self) -> None:
+                return None
+
+        manager = RobotStackManager(root_dir=root, launch_script=script, command_runner=runner, process_starter=lambda args, **kwargs: FakeProcess())
+        started = manager.start()
+        Path(started["log_path"]).write_text("RuntimeError: start did not receive motor controller feedback on CAN ID 0x601\n", encoding="utf-8")
+
+        status = manager.status(check_graph=True)
+
         self.assertEqual(status["state"], "error")
-        self.assertIn("CANalyst-II USB adapter is not detected", status["message"])
-        self.assertEqual(status["log_path"], str(log_path))
+        self.assertIn("did not receive motor controller feedback", status["message"])
+        self.assertIn("CAN-H/CAN-L", status["message"])
+
+    def test_status_detects_running_stack_nodes_after_dashboard_restart(self) -> None:
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=1, stdout="", stderr="")
+            if args[:3] == ["ros2", "node", "list"]:
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="/sn15_patrol_mission\n/sn15_drive_bridge\n/controller_server\n/planner_server\n/bt_navigator\n",
+                    stderr="",
+                )
+            return SimpleNamespace(returncode=1, stdout="", stderr="unexpected command")
+
+        manager = RobotStackManager(root_dir=Path(tempfile.mkdtemp()), command_runner=runner)
+
+        status = manager.status(check_graph=True)
+
+        self.assertEqual(status["state"], "running")
+        self.assertEqual(status["message"], "robot navigation stack is already running")
+        self.assertTrue(status["stack_nodes_available"])
+        self.assertTrue(status["patrol_topic_available"])
+
+    def test_graph_checked_running_state_persists_for_dashboard_status(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        script = root / "launch_stack"
+        script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+
+        class FakeProcess:
+            returncode = None
+
+            def poll(self) -> None:
+                return None
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"]:
+                return SimpleNamespace(returncode=0, stdout="1234\n", stderr="")
+            if args[:3] == ["ros2", "topic", "info"]:
+                return SimpleNamespace(returncode=0, stdout=TOPIC_INFO_WITH_SUBSCRIBER, stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="unexpected command")
+
+        manager = RobotStackManager(root_dir=root, launch_script=script, command_runner=runner, process_starter=lambda args, **kwargs: FakeProcess())
+        manager.start()
+
+        graph_status = manager.status(check_graph=True)
+        dashboard_status = manager.status()
+
+        self.assertEqual(graph_status["state"], "running")
+        self.assertEqual(dashboard_status["state"], "running")
+        self.assertEqual(dashboard_status["message"], "robot navigation stack is running")
 
     def test_start_does_not_launch_duplicate_when_launch_process_exists(self) -> None:
         root = Path(tempfile.mkdtemp())
@@ -790,6 +963,50 @@ class RobotStackManagerTests(unittest.TestCase):
         self.assertEqual(result["killed_process_groups"], [10234])
         self.assertEqual(killed, [(10234, signal.SIGTERM)])
 
+    def test_kill_terminates_orphaned_stack_node_processes(self) -> None:
+        killed: list[tuple[int, int]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"] and args[2] == "sn15_drive_bridge":
+                return SimpleNamespace(returncode=0, stdout="2222\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+        manager = RobotStackManager(
+            root_dir=Path(tempfile.mkdtemp()),
+            command_runner=runner,
+            process_killer=lambda pgid, sig: killed.append((pgid, sig)),
+            process_group_getter=lambda pid: 7000 + pid,
+        )
+
+        result = manager.kill()
+
+        self.assertEqual(result["state"], "idle")
+        self.assertEqual(result["log_path"], "")
+        self.assertEqual(result["killed_process_groups"], [9222])
+        self.assertEqual(killed, [(9222, signal.SIGTERM)])
+
+    def test_kill_does_not_terminate_dashboard_process_group(self) -> None:
+        own_pgid = os.getpgid(os.getpid())
+        killed: list[tuple[int, int]] = []
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if args[:2] == ["pgrep", "-f"] and args[2] == "sn15_drive_bridge":
+                return SimpleNamespace(returncode=0, stdout="2222\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+        manager = RobotStackManager(
+            root_dir=Path(tempfile.mkdtemp()),
+            command_runner=runner,
+            process_killer=lambda pgid, sig: killed.append((pgid, sig)),
+            process_group_getter=lambda pid: own_pgid,
+        )
+
+        result = manager.kill()
+
+        self.assertEqual(result["state"], "idle")
+        self.assertEqual(result["killed_process_groups"], [])
+        self.assertEqual(killed, [])
+
     def test_kill_reports_idle_when_stack_is_not_running(self) -> None:
         def runner(args: list[str], **_: object) -> SimpleNamespace:
             return SimpleNamespace(returncode=1, stdout="", stderr="")
@@ -799,6 +1016,7 @@ class RobotStackManagerTests(unittest.TestCase):
         result = manager.kill()
 
         self.assertEqual(result["state"], "idle")
+        self.assertEqual(result["log_path"], "")
         self.assertEqual(result["killed_process_groups"], [])
 
 

@@ -39,6 +39,7 @@ class DriveBridgeConfig:
     can_batch_delay_s: float = 0.001
     can_open_settle_s: float = 0.05
     can_stop_channel_on_close: bool = False
+    require_motor_feedback_on_lock: bool = False
 
     def validate(self) -> None:
         if self.real_drive and self.arm_token != ARM_TOKEN:
@@ -270,6 +271,7 @@ class DriveBridgeRuntime:
             self.transport.set_usb_timeout_ms(self.config.can_startup_usb_timeout_ms)
             self._send_enable_sequence()
             self._send_velocity(0.0, 0.0)
+            self._verify_motor_feedback_if_required("start")
             self._last_command_s = monotonic()
             self._zero_command_sent = True
         finally:
@@ -375,6 +377,7 @@ class DriveBridgeRuntime:
                 self._ensure_transport_open()
                 self._send_enable_sequence()
                 self._send_velocity(0.0, 0.0)
+                self._verify_motor_feedback_if_required("lock wheels")
             self._armed = True
             self._wheels_unlocked = False
             self._last_command_s = monotonic()
@@ -382,6 +385,13 @@ class DriveBridgeRuntime:
         except Exception as exc:
             return self._fault(f"lock wheels failed: {exc}")
         return self._result(True, "wheels locked and drive bridge re-armed", 0.0, 0.0)
+
+    def _verify_motor_feedback_if_required(self, action: str) -> None:
+        if not self.config.real_drive or not self.config.require_motor_feedback_on_lock:
+            return
+        feedback = self.poll_wheel_feedback()
+        if feedback is None:
+            raise RuntimeError(f"{action} did not receive motor controller feedback on CAN ID 0x{self.config.motor_can_id:x}")
 
     def stop(self) -> None:
         if self.config.real_drive and self._zero_command_sent and self._last_command_s is None:

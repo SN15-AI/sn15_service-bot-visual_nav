@@ -91,6 +91,7 @@ def generate_launch_description() -> LaunchDescription:
     enable_oak_usb_monitor = LaunchConfiguration("enable_oak_usb_monitor")
     arm_token = LaunchConfiguration("arm_token")
     drive_confirm = LaunchConfiguration("drive_confirm")
+    require_motor_feedback_on_lock = LaunchConfiguration("require_motor_feedback_on_lock")
     enable_wheel_feedback = LaunchConfiguration("enable_wheel_feedback")
     wheel_feedback_counts_per_revolution = LaunchConfiguration("wheel_feedback_counts_per_revolution")
     wheel_base_m = LaunchConfiguration("wheel_base_m")
@@ -1108,6 +1109,7 @@ def generate_launch_description() -> LaunchDescription:
                 "can_startup_usb_timeout_ms": 1000,
                 "can_batch_delay_s": 0.001,
                 "can_open_settle_s": 0.05,
+                "require_motor_feedback_on_lock": require_motor_feedback_on_lock,
                 "enable_wheel_feedback": enable_wheel_feedback,
                 "wheel_feedback_counts_per_revolution": wheel_feedback_counts_per_revolution,
                 "wheel_feedback_period_s": 0.10,
@@ -1734,6 +1736,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_oak_usb_monitor", default_value="True"),
             DeclareLaunchArgument("arm_token", default_value=""),
             DeclareLaunchArgument("drive_confirm", default_value=""),
+            DeclareLaunchArgument("require_motor_feedback_on_lock", default_value="False"),
             DeclareLaunchArgument("enable_wheel_feedback", default_value="False"),
             DeclareLaunchArgument("wheel_feedback_counts_per_revolution", default_value="4096.0"),
             DeclareLaunchArgument("enable_round_trip_mission", default_value="False"),

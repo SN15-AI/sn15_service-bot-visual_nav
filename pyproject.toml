@@ -54,3 +54,4 @@ sn15_web = ["static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test_*.py", "service_ui_web.py"]

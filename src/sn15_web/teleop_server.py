@@ -70,8 +70,8 @@ class WebTeleopConfig:
     usb_speed: str = "high"
     stream_hz: float = 8.0
     map_hz: float = 2.0
-    max_linear_mps: float = 0.05
-    max_angular_radps: float = 0.12
+    max_linear_mps: float = 0.8
+    max_angular_radps: float = 1.0
     watchdog_timeout_s: float = 0.35
     real_drive: bool = False
     arm_token: str = ""
@@ -1203,6 +1203,8 @@ class NavigationMissionManager:
     MAX_POSE_JUMP_M = 0.75
     MAX_POSE_YAW_JUMP_RAD = 1.2
     RECOVERY_MAX_ATTEMPTS = 3
+    RECOVERY_OBSTACLE_WAIT_S = 2.0
+    RECOVERY_WAIT_POLL_S = 0.1
     RECOVERY_TURN_RAD = 0.35
     RECOVERY_RECHECK_SETTLE_S = 0.35
 
@@ -1446,6 +1448,9 @@ class NavigationMissionManager:
             self._set_mission_status("aborted", f"navigation mission failed: {exc}")
 
     def _attempt_local_recovery(self, *, target: MapPoint, attempt: int) -> RecoveryResult:
+        waited = self._wait_for_forward_obstacle_clear()
+        if waited.recovered or waited.message:
+            return waited
         for recovery_attempt in range(1, self.RECOVERY_MAX_ATTEMPTS + 1):
             if self._cancel.is_set():
                 return RecoveryResult(False, "local recovery cancelled before it could execute", attempts=recovery_attempt - 1)
@@ -1499,6 +1504,39 @@ class NavigationMissionManager:
                 return RecoveryResult(False, issue_after_recovery, option=option, attempts=recovery_attempt)
         self._set_mission_status("aborted", "local recovery could not clear the forward corridor within bounded attempts")
         return RecoveryResult(False, "local recovery could not clear the forward corridor within bounded attempts", attempts=self.RECOVERY_MAX_ATTEMPTS)
+
+    def _wait_for_forward_obstacle_clear(self) -> RecoveryResult:
+        if self.RECOVERY_OBSTACLE_WAIT_S <= 0.0:
+            return RecoveryResult(False, "", attempts=0)
+        deadline = monotonic() + self.RECOVERY_OBSTACLE_WAIT_S
+        self._set_mission_status(
+            "recovering",
+            f"forward blocked; waiting {self.RECOVERY_OBSTACLE_WAIT_S:.1f}s for obstacle to clear before side recovery",
+        )
+        while monotonic() < deadline and not self._cancel.is_set():
+            if self._pause.is_set():
+                self._drive.stop(reason="navigation_recovery_paused")
+                sleep(0.05)
+                continue
+            critical_issue = self._critical_navigation_issue()
+            if critical_issue:
+                self._set_mission_status("aborted", critical_issue)
+                self._drive.stop(reason="navigation_recovery_safety_stop")
+                self._cancel.set()
+                return RecoveryResult(False, critical_issue, attempts=0)
+            self._drive.stop(reason="navigation_obstacle_wait")
+            issue = self._navigation_safety_issue()
+            if not issue:
+                self._set_mission_status("executing", "obstacle cleared during wait; resuming path following")
+                return RecoveryResult(True, "obstacle cleared during wait; resuming path following", attempts=0)
+            if issue != self.FORWARD_BLOCKED_MESSAGE:
+                self._set_mission_status("aborted", issue)
+                self._cancel.set()
+                return RecoveryResult(False, issue, attempts=0)
+            sleep(self.RECOVERY_WAIT_POLL_S)
+        if self._cancel.is_set():
+            return RecoveryResult(False, "local recovery cancelled while waiting for obstacle to clear", attempts=0)
+        return RecoveryResult(False, "", attempts=0)
 
     def _current_static_maneuver_report(self) -> dict[str, Any] | None:
         snap = self._vision.snapshot()
@@ -2500,7 +2538,7 @@ class RobotStackManager:
             status = dict(self._status)
             process = self._process
             log_path = str(status.get("log_path", "") or "")
-        if process is not None and process.poll() is None:
+        if process is not None and process.poll() is None and status.get("state") != "running":
             status["state"] = "starting"
         elif process is not None and process.poll() not in (None, 0) and status.get("state") == "starting":
             failure_summary = self._summarize_launch_failure(log_path)
@@ -2509,15 +2547,19 @@ class RobotStackManager:
             status["message"] = failure_summary or f"robot stack launcher exited with {process.returncode}"
             with self._lock:
                 self._status = {**status, "updated_s": time()}
-        if check_graph:
+        if check_graph and (process is not None or status.get("state") not in {"idle", "error"}):
             status.update(self._graph_status())
             status["launch_process_running"] = self._launch_process_running()
             if status.get("patrol_topic_available"):
                 status["state"] = "running"
                 status["message"] = "robot navigation stack is running"
+                with self._lock:
+                    self._status = {**status, "updated_s": time()}
             elif status["launch_process_running"]:
                 status["state"] = "running"
                 status["message"] = "robot stack launch process is already running"
+                with self._lock:
+                    self._status = {**status, "updated_s": time()}
             elif status.get("state") in {"idle", "starting"}:
                 latest_log_path = self._last_log_path()
                 failure_summary = self._summarize_launch_failure(latest_log_path)
@@ -2531,6 +2573,27 @@ class RobotStackManager:
             elif status.get("state") == "running":
                 status["state"] = "idle"
                 status["message"] = "robot navigation stack is not running"
+                with self._lock:
+                    self._status = {**status, "updated_s": time()}
+        elif check_graph:
+            status["launch_process_running"] = self._launch_process_running()
+            node_status = self._stack_node_status()
+            status.update(node_status)
+            if status["launch_process_running"]:
+                status.update(self._graph_status())
+                status["state"] = "running"
+                status["message"] = "robot stack launch process is already running"
+                with self._lock:
+                    self._status = {**status, "updated_s": time()}
+            elif node_status.get("stack_nodes_available"):
+                status["patrol_topic_available"] = bool(node_status.get("patrol_mission_node_available"))
+                status["state"] = "running"
+                status["message"] = "robot navigation stack is already running"
+                with self._lock:
+                    self._status = {**status, "updated_s": time()}
+            else:
+                status["patrol_topic_available"] = False
+                status["graph_message"] = "robot stack has not been launched from this dashboard"
         return status
 
     def start(self) -> dict[str, Any]:
@@ -2591,12 +2654,16 @@ class RobotStackManager:
         if process is not None and process.poll() is None:
             pids.add(int(process.pid))
         pids.update(self._launch_process_pids())
+        pids.update(self._stack_process_pids())
 
         killed_groups: list[int] = []
         errors: list[str] = []
+        own_pgid = int(os.getpgid(os.getpid()))
         for pid in sorted(pids):
             try:
                 pgid = int(self._process_group_getter(pid))
+                if pgid == own_pgid:
+                    continue
                 if pgid in killed_groups:
                     continue
                 self._process_killer(pgid, signal.SIGTERM)
@@ -2607,15 +2674,20 @@ class RobotStackManager:
                 errors.append(f"{pid}: {exc}")
 
         if killed_groups:
+            with self._lock:
+                self._process = None
             return self._set_status(
                 "idle",
                 f"kill signal sent to robot stack process group(s): {', '.join(str(pgid) for pgid in killed_groups)}",
-                self._last_log_path(),
+                "",
                 extra={"killed_process_groups": killed_groups, "errors": errors},
             )
         if errors:
             return self._set_status("error", f"failed to kill robot stack: {'; '.join(errors)}", self._last_log_path(), extra={"errors": errors})
-        return self._set_status("idle", "robot stack is not running", self._last_log_path(), extra={"killed_process_groups": []})
+        with self._lock:
+            if self._process is not None and self._process.poll() is not None:
+                self._process = None
+        return self._set_status("idle", "robot stack is not running", "", extra={"killed_process_groups": []})
 
     def _graph_status(self) -> dict[str, Any]:
         topic = "/sn15_patrol_mission/go_to"
@@ -2661,6 +2733,83 @@ class RobotStackManager:
                 continue
         return pids
 
+    def _stack_process_pids(self) -> list[int]:
+        patterns = (
+            "sn15_drive_bridge",
+            "controller_server",
+            "planner_server",
+            "bt_navigator",
+            "collision_monitor",
+            "sn15_patrol_mission",
+            "sn15_cmd_vel_mux",
+            "sn15_safety_gate",
+            "sn15_obstacle_stop_logger",
+            "sn15_blocked_forward_recovery",
+            "sn15_ultrasonic_serial_bridge",
+            "rplidar_composition",
+            "component_container",
+            "component_container_mt",
+            "map_server",
+            "amcl",
+            "lifecycle_manager",
+        )
+        pids: set[int] = set()
+        own_pid = os.getpid()
+        own_pgid = int(os.getpgid(own_pid))
+        for pattern in patterns:
+            try:
+                result = self._command_runner(["pgrep", "-f", pattern], capture_output=True, text=True, timeout=3.0)
+            except Exception:
+                continue
+            if int(getattr(result, "returncode", 1)) != 0:
+                continue
+            for line in str(getattr(result, "stdout", "") or "").splitlines():
+                try:
+                    pid = int(line.strip())
+                except ValueError:
+                    continue
+                if pid == own_pid:
+                    continue
+                try:
+                    if int(self._process_group_getter(pid)) == own_pgid:
+                        continue
+                except Exception:
+                    continue
+                pids.add(pid)
+        return sorted(pids)
+
+    def _stack_node_status(self) -> dict[str, Any]:
+        expected_nodes = {
+            "/sn15_patrol_mission",
+            "/sn15_drive_bridge",
+            "/controller_server",
+            "/planner_server",
+            "/bt_navigator",
+        }
+        try:
+            result = self._command_runner(["ros2", "node", "list"], capture_output=True, text=True, timeout=4.0)
+        except Exception as exc:
+            return {
+                "stack_nodes_available": False,
+                "patrol_mission_node_available": False,
+                "graph_message": str(exc),
+            }
+        stdout = str(getattr(result, "stdout", "") or "")
+        stderr = str(getattr(result, "stderr", "") or "").strip()
+        if int(getattr(result, "returncode", 1)) != 0:
+            return {
+                "stack_nodes_available": False,
+                "patrol_mission_node_available": False,
+                "graph_message": stderr or stdout.strip() or f"ros2 node list exited with {result.returncode}",
+            }
+        nodes = {line.strip() for line in stdout.splitlines() if line.strip()}
+        present = sorted(expected_nodes.intersection(nodes))
+        return {
+            "stack_nodes_available": bool(present),
+            "patrol_mission_node_available": "/sn15_patrol_mission" in nodes,
+            "graph_message": f"stack nodes visible: {', '.join(present)}" if present else "robot stack nodes are not visible",
+        }
+
     def _last_log_path(self) -> str:
         with self._lock:
             log_path = str(self._status.get("log_path", "") or "")
@@ -2687,6 +2836,8 @@ class RobotStackManager:
             clean = line.strip()
             if "No Canalyst-II USB device found" in clean:
                 return "Robot stack failed: CANalyst-II USB adapter is not detected. Check the adapter USB cable/power, then start the stack again."
+            if "did not receive motor controller feedback" in clean:
+                return f"Robot stack failed: {clean}. Check motor driver power/enable, CAN-H/CAN-L wiring, termination, bitrate, and motor CAN ID."
         for line in reversed(lines[-240:]):
             clean = line.strip()
             if not clean:
@@ -2942,7 +3093,9 @@ class PatrolServiceManager:
             status.update(graph)
             graph_message = str(graph.get("graph_message", "") or "")
             if graph.get("topic_available") or self.state_topic in graph_message:
-                status.update(self._latest_mission_state())
+                mission_status = self._latest_mission_state()
+                status.update(mission_status)
+                self._reconcile_status_with_mission(status, mission_status)
         return status
 
     def start_patrol(self) -> dict[str, Any]:
@@ -3051,6 +3204,21 @@ class PatrolServiceManager:
             except json.JSONDecodeError as exc:
                 return {"mission_state_available": False, "mission_state_message": f"invalid mission state JSON: {exc}"}
         return {"mission_state_available": False, "mission_state_message": "mission state message was empty"}
+
+    def _reconcile_status_with_mission(self, status: dict[str, Any], mission_status: dict[str, Any]) -> None:
+        if not mission_status.get("mission_state_available"):
+            return
+        mission = mission_status.get("mission_state")
+        if not isinstance(mission, dict):
+            return
+        mission_state = str(mission.get("state") or "")
+        mission_active = bool(mission.get("active", mission_state in {"starting", "sending_goal", "accepted", "feedback", "active"}))
+        if mission_active:
+            return
+        if mission_state in {"idle", "finished", "stopped", "canceled", "cancelled", "failed", "rejected"}:
+            status["state"] = "idle" if mission_state in {"idle", "finished", "stopped", "canceled", "cancelled"} else mission_state
+            detail = mission.get("detail")
+            status["message"] = str(detail) if detail else f"mission state: {mission_state}"
 
     def _set_status(self, state: str, message: str, command: str, flow: str, *, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         with self._lock:
@@ -3234,8 +3402,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--usb-speed", choices=("auto", "high", "super", "super_plus"), default="high")
     parser.add_argument("--stream-hz", type=float, default=8.0)
     parser.add_argument("--map-hz", type=float, default=2.0)
-    parser.add_argument("--max-linear-mps", type=float, default=0.05)
-    parser.add_argument("--max-angular-radps", type=float, default=0.12)
+    parser.add_argument("--max-linear-mps", type=float, default=0.8)
+    parser.add_argument("--max-angular-radps", type=float, default=1.0)
     parser.add_argument("--watchdog-timeout-s", type=float, default=0.35)
     parser.add_argument("--real-drive", action="store_true")
     parser.add_argument("--arm-token", default="")

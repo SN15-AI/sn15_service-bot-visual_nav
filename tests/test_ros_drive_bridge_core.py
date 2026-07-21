@@ -81,8 +81,22 @@ class RecordingTransport:
     def send_frame(self, frame: CanFrame, repeats: int = 1) -> None:
         self.frames.extend([frame] * repeats)
 
+    def receive_frames(self, limit: int = 20) -> list[CanFrame]:
+        del limit
+        return []
+
     def close(self) -> None:
         self.opened = False
+
+
+class FeedbackTransport(RecordingTransport):
+    def receive_frames(self, limit: int = 20) -> list[CanFrame]:
+        del limit
+        return [
+            CanFrame(0x581, bytes((0x4B, 0x41, 0x60, 0x00, 0x37, 0x00))),
+            CanFrame(0x581, bytes((0x43, 0x64, 0x60, 0x01, 0xE8, 0x03, 0x00, 0x00))),
+            CanFrame(0x581, bytes((0x43, 0x64, 0x60, 0x02, 0x18, 0xFC, 0xFF, 0xFF))),
+        ]
 
 
 class DriveBridgeCoreTests(TestCase):
@@ -208,6 +222,62 @@ class DriveBridgeCoreTests(TestCase):
         self.assertEqual(result.reason, "watchdog zero hold")
         self.assertTrue(runtime._zero_command_sent)
         self.assertTrue(any(frame.data == bytes((0x23, 0xFF, 0x60, 0x03, 0, 0, 0, 0)) for frame in transport.frames))
+
+    def test_real_drive_start_fails_closed_when_required_motor_feedback_is_missing(self) -> None:
+        transport = RecordingTransport()
+        runtime = DriveBridgeRuntime(
+            DriveBridgeConfig(
+                real_drive=True,
+                arm_token=ARM_TOKEN,
+                drive_confirm=DRIVE_CONFIRM,
+                can_frame_repeats=1,
+                can_send_attempts=1,
+                require_motor_feedback_on_lock=True,
+            ),
+            transport_factory=lambda _config: transport,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "did not receive motor controller feedback"):
+            runtime.start()
+
+    def test_real_drive_start_accepts_required_motor_feedback_when_controller_replies(self) -> None:
+        transport = FeedbackTransport()
+        runtime = DriveBridgeRuntime(
+            DriveBridgeConfig(
+                real_drive=True,
+                arm_token=ARM_TOKEN,
+                drive_confirm=DRIVE_CONFIRM,
+                can_frame_repeats=1,
+                can_send_attempts=1,
+                require_motor_feedback_on_lock=True,
+            ),
+            transport_factory=lambda _config: transport,
+        )
+
+        runtime.start()
+
+        self.assertTrue(runtime._armed)
+        self.assertTrue(any(frame.data == bytes((0x40, 0x41, 0x60, 0x00, 0, 0, 0, 0)) for frame in transport.frames))
+
+    def test_lock_wheels_faults_when_required_motor_feedback_is_missing(self) -> None:
+        runtime = DriveBridgeRuntime(
+            DriveBridgeConfig(
+                real_drive=True,
+                arm_token=ARM_TOKEN,
+                drive_confirm=DRIVE_CONFIRM,
+                can_frame_repeats=1,
+                can_send_attempts=1,
+                require_motor_feedback_on_lock=True,
+            )
+        )
+        transport = RecordingTransport()
+        runtime.transport = transport
+
+        result = runtime.lock_wheels()
+
+        self.assertFalse(result.accepted)
+        self.assertTrue(result.faulted)
+        self.assertIn("did not receive motor controller feedback", result.reason)
 
     def test_watchdog_does_not_resend_zero_after_no_command_stop(self) -> None:
         runtime = DriveBridgeRuntime(

@@ -79,6 +79,7 @@ class DriveBridgeNode(Node):
         self.declare_parameter("can_batch_delay_s", 0.001)
         self.declare_parameter("can_open_settle_s", 0.05)
         self.declare_parameter("can_stop_channel_on_close", False)
+        self.declare_parameter("require_motor_feedback_on_lock", False)
         self.declare_parameter("enable_wheel_feedback", False)
         self.declare_parameter("wheel_feedback_period_s", 0.10)
         self.declare_parameter("wheel_feedback_counts_per_revolution", 4096.0)
@@ -117,6 +118,7 @@ class DriveBridgeNode(Node):
             can_batch_delay_s=float(self.get_parameter("can_batch_delay_s").value),
             can_open_settle_s=float(self.get_parameter("can_open_settle_s").value),
             can_stop_channel_on_close=bool(self.get_parameter("can_stop_channel_on_close").value),
+            require_motor_feedback_on_lock=bool(self.get_parameter("require_motor_feedback_on_lock").value),
         )
 
     def _on_cmd_vel(self, msg: Twist) -> None:
