@@ -88,6 +88,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             now_s=1.0,
             turn_direction=-1,
             config=cfg,
+            blocked_duration_s=5.0,
         )
 
         self.assertTrue(decision.active)
@@ -107,11 +108,31 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             turn_direction=1,
             config=cfg,
             blocked_output_linear_x_mps=0.0,
+            blocked_duration_s=5.0,
         )
 
         self.assertTrue(decision.active)
         self.assertEqual(decision.linear_x_mps, -0.04)
         self.assertEqual(decision.reason, "triggered")
+
+    def test_recovery_waits_for_persistent_block_before_backup(self) -> None:
+        cfg = BlockedForwardRecoveryConfig(blocked_trigger_duration_s=5.0, backup_speed_mps=0.04)
+
+        decision = recovery_decision(
+            nav_linear_x_mps=0.08,
+            nav_age_s=0.1,
+            safety_blocked=True,
+            recovery_active_until_s=0.0,
+            last_recovery_end_s=-10.0,
+            now_s=1.0,
+            turn_direction=1,
+            config=cfg,
+            blocked_duration_s=4.9,
+        )
+
+        self.assertFalse(decision.active)
+        self.assertEqual(decision.linear_x_mps, 0.0)
+        self.assertEqual(decision.reason, "waiting_for_persistent_block")
 
     def test_recovery_does_not_trigger_for_stale_or_clear_nav(self) -> None:
         cfg = BlockedForwardRecoveryConfig(source_timeout_s=0.5)
@@ -126,6 +147,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
                 now_s=1.0,
                 turn_direction=1,
                 config=cfg,
+                blocked_duration_s=5.0,
             ).active
         )
         self.assertFalse(

@@ -138,6 +138,32 @@ class DepthObstacleScanCoreTests(TestCase):
         self.assertEqual(result.obstacle_points, 1)
         self.assertEqual(result.self_rejected_points, 0)
 
+    def test_navigation_mask_rejects_near_front_body_returns(self) -> None:
+        depth = np.zeros((5, 5), dtype=np.float32)
+        depth[2, 2] = 0.24
+        cfg = DepthObstacleScanConfig(
+            camera_x_m=0.26,
+            camera_z_m=0.45,
+            min_obstacle_height_m=0.10,
+            max_obstacle_height_m=1.2,
+            range_min_m=0.01,
+            range_max_m=2.5,
+            angle_min_rad=-1.0,
+            angle_max_rad=1.0,
+            angle_increment_rad=0.1,
+            row_stride=1,
+            col_stride=1,
+            min_points_per_bin=1,
+            self_mask_front_m=0.55,
+            self_mask_rear_m=0.34,
+            self_mask_half_width_m=0.32,
+        )
+
+        result = depth_to_obstacle_scan(depth, CameraIntrinsics(fx=100.0, fy=100.0, cx=2.0, cy=2.0), cfg)
+
+        self.assertEqual(result.obstacle_points, 0)
+        self.assertEqual(result.self_rejected_points, 1)
+
     def test_filters_scan_bins_without_enough_depth_support(self) -> None:
         depth = np.zeros((5, 7), dtype=np.float32)
         depth[2, 3] = 1.0

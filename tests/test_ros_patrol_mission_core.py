@@ -359,3 +359,13 @@ class PatrolMissionCoreTests(TestCase):
             PatrolMissionConfig(enabled=True, patrol_confirm="", points_path="points.json").validate()
 
         PatrolMissionConfig(enabled=True, patrol_confirm=PATROL_CONFIRM, points_path="points.json").validate()
+
+    def test_config_defaults_retry_failed_nav2_goals(self) -> None:
+        config = PatrolMissionConfig(points_path="points.json")
+
+        self.assertTrue(config.retry_failed_goals)
+        self.assertEqual(config.failed_goal_retry_delay_s, 2.0)
+
+    def test_config_rejects_negative_failed_goal_retry_delay(self) -> None:
+        with self.assertRaisesRegex(ValueError, "failed_goal_retry_delay_s"):
+            PatrolMissionConfig(points_path="points.json", failed_goal_retry_delay_s=-0.1).validate()

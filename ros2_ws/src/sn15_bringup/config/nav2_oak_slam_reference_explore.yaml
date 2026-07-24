@@ -9,7 +9,7 @@ bt_navigator:
     robot_base_frame: base_link
     odom_topic: /sn15_vslam_gate/odometry
     default_nav_to_pose_bt_xml: $(find-pkg-share sn15_bringup)/behavior_trees/sn15_replanning_with_backtrack.xml
-    default_nav_through_poses_bt_xml: $(find-pkg-share sn15_bringup)/behavior_trees/sn15_through_poses_abort_on_stuck.xml
+    default_nav_through_poses_bt_xml: $(find-pkg-share sn15_bringup)/behavior_trees/sn15_through_poses_replanning_with_backtrack.xml
     bt_loop_duration: 10
     default_server_timeout: 20
 
@@ -18,7 +18,7 @@ controller_server:
     use_sim_time: false
     odom_topic: /sn15_vslam_gate/odometry
     controller_frequency: 10.0
-    failure_tolerance: 4.0
+    failure_tolerance: 5.0
     min_x_velocity_threshold: 0.015
     min_y_velocity_threshold: 0.001
     min_theta_velocity_threshold: 0.01
@@ -29,7 +29,7 @@ controller_server:
       plugin: nav2_controller::PoseProgressChecker
       required_movement_radius: 0.04
       required_movement_angle: 0.12
-      movement_time_allowance: 30.0
+      movement_time_allowance: 5.0
     goal_checker:
       plugin: nav2_controller::SimpleGoalChecker
       xy_goal_tolerance: 0.15
@@ -141,7 +141,7 @@ local_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
-        observation_sources: oak_scan
+        observation_sources: oak_scan ultrasonic_obstacle_scan
         oak_scan:
           topic: /oak/rgbd/scan
           max_obstacle_height: 1.2
@@ -152,6 +152,17 @@ local_costmap:
           raytrace_min_range: 0.12
           obstacle_max_range: 2.3
           obstacle_min_range: 0.12
+        ultrasonic_obstacle_scan:
+          topic: /sn15/ultrasonic_obstacle_scan
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          obstacle_min_range: 0.03
+          obstacle_max_range: 0.95
+          raytrace_min_range: 0.03
+          raytrace_max_range: 1.30
+          max_obstacle_height: 1.20
+          inf_is_valid: false
       denoise_layer:
         plugin: nav2_costmap_2d::DenoiseLayer
         enabled: true
@@ -178,7 +189,7 @@ global_costmap:
       resolution: 0.05
       track_unknown_space: true
       footprint: "[[0.30, 0.225], [0.30, -0.225], [-0.30, -0.225], [-0.30, 0.225]]"
-      plugins: [static_layer, denoise_layer, inflation_layer]
+      plugins: [static_layer, obstacle_layer, denoise_layer, inflation_layer]
       static_layer:
         plugin: nav2_costmap_2d::StaticLayer
         enabled: true
@@ -186,6 +197,21 @@ global_costmap:
         map_subscribe_transient_local: true
         subscribe_to_updates: false
         transform_tolerance: 0.2
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        enabled: true
+        observation_sources: ultrasonic_obstacle_scan
+        ultrasonic_obstacle_scan:
+          topic: /sn15/ultrasonic_obstacle_scan
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          obstacle_min_range: 0.03
+          obstacle_max_range: 0.95
+          raytrace_min_range: 0.03
+          raytrace_max_range: 1.30
+          max_obstacle_height: 1.20
+          inf_is_valid: false
       denoise_layer:
         plugin: nav2_costmap_2d::DenoiseLayer
         enabled: true

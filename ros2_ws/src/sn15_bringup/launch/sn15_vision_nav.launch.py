@@ -91,7 +91,6 @@ def generate_launch_description() -> LaunchDescription:
     enable_oak_usb_monitor = LaunchConfiguration("enable_oak_usb_monitor")
     arm_token = LaunchConfiguration("arm_token")
     drive_confirm = LaunchConfiguration("drive_confirm")
-    require_motor_feedback_on_lock = LaunchConfiguration("require_motor_feedback_on_lock")
     enable_wheel_feedback = LaunchConfiguration("enable_wheel_feedback")
     wheel_feedback_counts_per_revolution = LaunchConfiguration("wheel_feedback_counts_per_revolution")
     wheel_base_m = LaunchConfiguration("wheel_base_m")
@@ -111,6 +110,8 @@ def generate_launch_description() -> LaunchDescription:
     patrol_wait_at_waypoint_s = LaunchConfiguration("patrol_wait_at_waypoint_s")
     patrol_named_destination_wait_s = LaunchConfiguration("patrol_named_destination_wait_s")
     patrol_goal_timeout_s = LaunchConfiguration("patrol_goal_timeout_s")
+    patrol_retry_failed_goals = LaunchConfiguration("patrol_retry_failed_goals")
+    patrol_failed_goal_retry_delay_s = LaunchConfiguration("patrol_failed_goal_retry_delay_s")
     patrol_loop = LaunchConfiguration("patrol_loop")
     patrol_behavior_tree = LaunchConfiguration("patrol_behavior_tree")
     use_rviz = LaunchConfiguration("use_rviz")
@@ -177,6 +178,7 @@ def generate_launch_description() -> LaunchDescription:
     publish_wheel_odom_tf = LaunchConfiguration("publish_wheel_odom_tf")
     enable_ultrasonic_safety = LaunchConfiguration("enable_ultrasonic_safety")
     enable_ultrasonic_serial_bridge = LaunchConfiguration("enable_ultrasonic_serial_bridge")
+    enable_ultrasonic_obstacle_scan = LaunchConfiguration("enable_ultrasonic_obstacle_scan")
     enable_external_imu = LaunchConfiguration("enable_external_imu")
     external_imu_port = LaunchConfiguration("external_imu_port")
     external_imu_baudrate = LaunchConfiguration("external_imu_baudrate")
@@ -848,11 +850,12 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             {
                 "forward_trigger_mps": 0.015,
+                "blocked_trigger_duration_s": 5.0,
                 "backup_distance_m": 0.20,
                 "backup_speed_mps": 0.04,
                 "angular_speed_radps": 0.18,
                 "command_duration_s": 0.8,
-                "cooldown_s": 0.2,
+                "cooldown_s": 5.0,
                 "source_timeout_s": 0.70,
                 "publish_period_s": 0.05,
             }
@@ -1020,9 +1023,9 @@ def generate_launch_description() -> LaunchDescription:
                 "row_stride": 3,
                 "col_stride": 2,
                 "min_points_per_bin": 4,
-                "self_mask_front_m": 0.36,
+                "self_mask_front_m": 0.55,
                 "self_mask_rear_m": 0.34,
-                "self_mask_half_width_m": 0.24,
+                "self_mask_half_width_m": 0.32,
                 "stamp_scans_with_current_time": True,
                 "stale_depth_stop_timeout_s": 0.75,
                 "watchdog_publish_period_s": 0.10,
@@ -1109,7 +1112,6 @@ def generate_launch_description() -> LaunchDescription:
                 "can_startup_usb_timeout_ms": 1000,
                 "can_batch_delay_s": 0.001,
                 "can_open_settle_s": 0.05,
-                "require_motor_feedback_on_lock": require_motor_feedback_on_lock,
                 "enable_wheel_feedback": enable_wheel_feedback,
                 "wheel_feedback_counts_per_revolution": wheel_feedback_counts_per_revolution,
                 "wheel_feedback_period_s": 0.10,
@@ -1267,6 +1269,36 @@ def generate_launch_description() -> LaunchDescription:
             }
         ],
     )
+    ultrasonic_obstacle_scan = Node(
+        package="sn15_bringup",
+        executable="sn15_ultrasonic_obstacle_scan",
+        name="sn15_ultrasonic_obstacle_scan",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_ultrasonic_obstacle_scan, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "output_frame": "base_link",
+                "topic_prefix": "/sn15/ultrasonic",
+                "sensor_names": [
+                    "front_left",
+                    "front_center",
+                    "front_right",
+                    "left",
+                    "back_left",
+                    "middle_back",
+                    "back_right",
+                    "right",
+                ],
+                "front_mark_distance_m": 0.45,
+                "rear_mark_distance_m": 0.25,
+                "side_mark_distance_m": 0.30,
+                "clear_range_m": 0.90,
+                "mark_half_width_rad": 0.08,
+                "publish_period_s": 0.10,
+            }
+        ],
+        remappings=[("scan", "/sn15/ultrasonic_obstacle_scan")],
+    )
     ultrasonic_tf_condition = IfCondition(PythonExpression(["'", enable_ultrasonic_serial_bridge, "'.lower() in ['true', '1', 'yes']"]))
     ultrasonic_static_tfs = [
         _static_base_tf("sn15_front_left_ultrasonic_tf", "0.32", "0.18", "0.18", "0.35", "sn15_ultrasonic_front_left", condition=ultrasonic_tf_condition),
@@ -1408,6 +1440,8 @@ def generate_launch_description() -> LaunchDescription:
                 "wait_at_waypoint_s": patrol_wait_at_waypoint_s,
                 "named_destination_wait_s": patrol_named_destination_wait_s,
                 "goal_timeout_s": patrol_goal_timeout_s,
+                "retry_failed_goals": patrol_retry_failed_goals,
+                "failed_goal_retry_delay_s": patrol_failed_goal_retry_delay_s,
                 "loop": patrol_loop,
                 "require_vslam_ready": True,
                 "vslam_health_topic": "/sn15_vslam_gate/health",
@@ -1736,7 +1770,6 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_oak_usb_monitor", default_value="True"),
             DeclareLaunchArgument("arm_token", default_value=""),
             DeclareLaunchArgument("drive_confirm", default_value=""),
-            DeclareLaunchArgument("require_motor_feedback_on_lock", default_value="False"),
             DeclareLaunchArgument("enable_wheel_feedback", default_value="False"),
             DeclareLaunchArgument("wheel_feedback_counts_per_revolution", default_value="4096.0"),
             DeclareLaunchArgument("enable_round_trip_mission", default_value="False"),
@@ -1756,6 +1789,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("patrol_wait_at_waypoint_s", default_value="1.0"),
             DeclareLaunchArgument("patrol_named_destination_wait_s", default_value="30.0"),
             DeclareLaunchArgument("patrol_goal_timeout_s", default_value="0.0"),
+            DeclareLaunchArgument("patrol_retry_failed_goals", default_value="True"),
+            DeclareLaunchArgument("patrol_failed_goal_retry_delay_s", default_value="2.0"),
             DeclareLaunchArgument("patrol_loop", default_value="True"),
             DeclareLaunchArgument(
                 "patrol_behavior_tree",
@@ -1887,7 +1922,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
             DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
             DeclareLaunchArgument("manual_teleop_latch_commands", default_value="True"),
-            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="True"),
+            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="False"),
             DeclareLaunchArgument("recovery_cmd_vel_topic", default_value="/sn15/recovery_cmd_vel"),
             DeclareLaunchArgument("selected_cmd_vel_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/selected_cmd_vel"),
@@ -1902,6 +1937,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("publish_wheel_odom_tf", default_value="False"),
             DeclareLaunchArgument("enable_ultrasonic_safety", default_value="True"),
             DeclareLaunchArgument("enable_ultrasonic_serial_bridge", default_value="True"),
+            DeclareLaunchArgument("enable_ultrasonic_obstacle_scan", default_value="True"),
             DeclareLaunchArgument("enable_external_imu", default_value="False"),
             DeclareLaunchArgument("external_imu_port", default_value="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"),
             DeclareLaunchArgument("external_imu_baudrate", default_value="115200"),
@@ -1931,6 +1967,7 @@ def generate_launch_description() -> LaunchDescription:
             rplidar,
             front_ultrasonic_serial_bridge,
             rear_ultrasonic_serial_bridge,
+            ultrasonic_obstacle_scan,
             *ultrasonic_static_tfs,
             external_imu_tf,
             external_imu,

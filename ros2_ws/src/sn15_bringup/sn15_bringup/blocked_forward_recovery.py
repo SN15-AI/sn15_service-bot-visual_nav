@@ -23,15 +23,17 @@ class BlockedForwardRecovery(Node):
     def __init__(self) -> None:
         super().__init__("sn15_blocked_forward_recovery")
         self.declare_parameter("forward_trigger_mps", 0.015)
+        self.declare_parameter("blocked_trigger_duration_s", 5.0)
         self.declare_parameter("backup_distance_m", 0.20)
         self.declare_parameter("backup_speed_mps", 0.04)
         self.declare_parameter("angular_speed_radps", 0.18)
         self.declare_parameter("command_duration_s", 0.8)
-        self.declare_parameter("cooldown_s", 0.2)
+        self.declare_parameter("cooldown_s", 5.0)
         self.declare_parameter("source_timeout_s", 0.6)
         self.declare_parameter("publish_period_s", 0.05)
         self.config = BlockedForwardRecoveryConfig(
             forward_trigger_mps=float(self.get_parameter("forward_trigger_mps").value),
+            blocked_trigger_duration_s=float(self.get_parameter("blocked_trigger_duration_s").value),
             backup_distance_m=float(self.get_parameter("backup_distance_m").value),
             backup_speed_mps=float(self.get_parameter("backup_speed_mps").value),
             angular_speed_radps=float(self.get_parameter("angular_speed_radps").value),
@@ -52,6 +54,7 @@ class BlockedForwardRecovery(Node):
         self._scan_range_max = 0.0
         self._recovery_active_until_s = 0.0
         self._last_recovery_end_s = -999.0
+        self._blocked_since_s: float | None = None
         self._turn_direction = 1
         self._last_reason = ""
         self._cmd_pub = self.create_publisher(Twist, "cmd_vel_out", 10)
@@ -91,12 +94,22 @@ class BlockedForwardRecovery(Node):
         if self._recovery_active_until_s > 0.0 and now_s > self._recovery_active_until_s:
             self._last_recovery_end_s = self._recovery_active_until_s
             self._recovery_active_until_s = 0.0
+            self._blocked_since_s = None
         nav_age_s = 999.0 if self._last_nav_s is None else now_s - self._last_nav_s
         nav_linear = 0.0 if self._last_nav_cmd is None else float(self._last_nav_cmd.linear.x)
         blocked_age_s = 999.0 if self._last_blocked_s is None else now_s - self._last_blocked_s
         blocked_linear = None
         if self._last_blocked_cmd is not None and blocked_age_s <= self.config.source_timeout_s:
             blocked_linear = float(self._last_blocked_cmd.linear.x)
+        nav_forward = nav_age_s <= self.config.source_timeout_s and nav_linear >= self.config.forward_trigger_mps
+        output_blocked = blocked_linear is not None and abs(blocked_linear) < self.config.forward_trigger_mps
+        blocked_now = nav_forward and (self._safety_blocked or output_blocked)
+        if blocked_now:
+            if self._blocked_since_s is None:
+                self._blocked_since_s = now_s
+        else:
+            self._blocked_since_s = None
+        blocked_duration_s = 0.0 if self._blocked_since_s is None else now_s - self._blocked_since_s
         if self._scan_ranges is not None:
             self._turn_direction = choose_turn_direction(
                 self._scan_ranges,
@@ -116,6 +129,7 @@ class BlockedForwardRecovery(Node):
             turn_direction=self._turn_direction,
             config=self.config,
             blocked_output_linear_x_mps=blocked_linear,
+            blocked_duration_s=blocked_duration_s,
         )
         if decision.reason == "triggered":
             self._recovery_active_until_s = now_s + self.config.backup_duration_s
@@ -133,6 +147,8 @@ class BlockedForwardRecovery(Node):
                             "backup_distance_m": self.config.backup_distance_m,
                             "backup_duration_s": self.config.backup_duration_s,
                             "backup_speed_mps": self.config.backup_speed_mps,
+                            "blocked_duration_s": blocked_duration_s,
+                            "blocked_trigger_duration_s": self.config.blocked_trigger_duration_s,
                             "angular_z_radps": decision.angular_z_radps,
                             "linear_x_mps": decision.linear_x_mps,
                             "reason": decision.reason,

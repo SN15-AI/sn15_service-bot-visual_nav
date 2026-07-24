@@ -56,10 +56,12 @@ class PatrolMissionNode(Node):
         self._last_supervisor_reason = "navigation supervisor has not published"
         self._goal_started_s: float | None = None
         self._wait_timer: rclpy.timer.Timer | None = None
+        self._retry_timer: rclpy.timer.Timer | None = None
         self._current_wait_at_waypoint_s = self.config.wait_at_waypoint_s
         self._wait_started_s: float | None = None
         self._wait_until_s: float | None = None
         self._waiting_waypoint: PatrolWaypoint | None = None
+        self._goal_retry_count = 0
         self._status_timer = self.create_timer(1.0, self._publish_periodic_state)
         self._auto_timer = self.create_timer(max(self.config.auto_start_delay_s, 0.1), self._on_auto_start)
         self._watchdog_timer = self.create_timer(0.5, self._on_watchdog)
@@ -82,6 +84,8 @@ class PatrolMissionNode(Node):
         self.declare_parameter("wait_at_waypoint_s", 1.0)
         self.declare_parameter("named_destination_wait_s", 30.0)
         self.declare_parameter("goal_timeout_s", 0.0)
+        self.declare_parameter("retry_failed_goals", True)
+        self.declare_parameter("failed_goal_retry_delay_s", 2.0)
         self.declare_parameter("loop", True)
         self.declare_parameter("require_vslam_ready", True)
         self.declare_parameter("vslam_health_topic", "/sn15_vslam_gate/health")
@@ -104,6 +108,8 @@ class PatrolMissionNode(Node):
             wait_at_waypoint_s=float(self.get_parameter("wait_at_waypoint_s").value),
             named_destination_wait_s=float(self.get_parameter("named_destination_wait_s").value),
             goal_timeout_s=float(self.get_parameter("goal_timeout_s").value),
+            retry_failed_goals=bool(self.get_parameter("retry_failed_goals").value),
+            failed_goal_retry_delay_s=float(self.get_parameter("failed_goal_retry_delay_s").value),
             loop=bool(self.get_parameter("loop").value),
             require_vslam_ready=bool(self.get_parameter("require_vslam_ready").value),
             vslam_health_topic=str(self.get_parameter("vslam_health_topic").value),
@@ -228,6 +234,8 @@ class PatrolMissionNode(Node):
         self._loop_count = 0
         self._resume_patrol_after_service = False
         self._current_wait_at_waypoint_s = self.config.wait_at_waypoint_s
+        self._goal_retry_count = 0
+        self._destroy_retry_timer()
         self._publish_state("starting", detail=source, route=self._route_payload())
         self._send_current_goal()
         return True, "patrol started"
@@ -286,6 +294,8 @@ class PatrolMissionNode(Node):
         self._waypoint_index = 0
         self._loop_count = 0
         self._current_wait_at_waypoint_s = self.config.named_destination_wait_s
+        self._goal_retry_count = 0
+        self._destroy_retry_timer()
         self._publish_state("starting_named_destination", detail=source, target=target_name, route=self._route_payload())
         self._send_current_goal()
         return True, f"started named destination: {target_name}"
@@ -379,6 +389,7 @@ class PatrolMissionNode(Node):
         self._resume_patrol_after_service = False
         self._goal_token += 1
         self._destroy_wait_timer()
+        self._destroy_retry_timer()
         if self._goal_handle is not None:
             cancel_future = self._goal_handle.cancel_goal_async()
             cancel_future.add_done_callback(lambda future: self._publish_state("cancel_requested", detail=str(future.result())))
@@ -394,6 +405,7 @@ class PatrolMissionNode(Node):
                 self._goal_handle = None
                 finished_behavior = self._mission_behavior
                 self._mission_behavior = "idle"
+                self._goal_retry_count = 0
                 self._publish_state("finished", loop_count=self._loop_count)
                 if finished_behavior == "service" and self._resume_patrol_after_service:
                     self._resume_patrol_after_service = False
@@ -402,6 +414,7 @@ class PatrolMissionNode(Node):
             self._waypoint_index = 0
             self._loop_count += 1
         waypoint = self._route.waypoints[self._waypoint_index]
+        self._destroy_retry_timer()
         goal_msg = NavigateToPose.Goal()
         goal_msg.pose = self._pose_stamped(waypoint)
         if self.config.behavior_tree:
@@ -429,6 +442,8 @@ class PatrolMissionNode(Node):
             return
         self._goal_handle = future.result()
         if self._goal_handle is None or not self._goal_handle.accepted:
+            if self._schedule_failed_goal_retry(status=0, detail="Nav2 rejected patrol goal"):
+                return
             self._active = False
             self._mission_behavior = "idle"
             self._publish_state("rejected", detail="Nav2 rejected patrol goal")
@@ -457,10 +472,13 @@ class PatrolMissionNode(Node):
             self._publish_state("stopped", status=int(result.status))
             return
         if int(result.status) != 4:
+            if self._schedule_failed_goal_retry(status=int(result.status), detail="Nav2 patrol goal failed"):
+                return
             self._active = False
             self._mission_behavior = "idle"
             self._publish_state("failed", status=int(result.status))
             return
+        self._goal_retry_count = 0
         reached_waypoint = None
         if self._route is not None and 0 <= self._waypoint_index < len(self._route.waypoints):
             reached_waypoint = self._route.waypoints[self._waypoint_index]
@@ -477,6 +495,7 @@ class PatrolMissionNode(Node):
 
     def _schedule_next_goal(self, reached_waypoint: PatrolWaypoint | None = None) -> None:
         self._destroy_wait_timer()
+        self._destroy_retry_timer()
         if self._current_wait_at_waypoint_s <= 0.0:
             self._send_current_goal()
             return
@@ -495,6 +514,34 @@ class PatrolMissionNode(Node):
     def _on_wait_complete(self) -> None:
         self._destroy_wait_timer()
         self._send_current_goal()
+
+    def _schedule_failed_goal_retry(self, *, status: int, detail: str) -> bool:
+        if not self._active or self._route is None or not self.config.retry_failed_goals:
+            return False
+        self._goal_retry_count += 1
+        self._publish_state(
+            "retrying_goal",
+            detail=detail,
+            status=status,
+            retry_count=self._goal_retry_count,
+            retry_delay_s=self.config.failed_goal_retry_delay_s,
+        )
+        self._destroy_retry_timer()
+        if self.config.failed_goal_retry_delay_s <= 0.0:
+            self._send_current_goal()
+            return True
+        self._retry_timer = self.create_timer(self.config.failed_goal_retry_delay_s, self._on_retry_complete)
+        return True
+
+    def _on_retry_complete(self) -> None:
+        self._destroy_retry_timer()
+        self._send_current_goal()
+
+    def _destroy_retry_timer(self) -> None:
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self.destroy_timer(self._retry_timer)
+            self._retry_timer = None
 
     def _destroy_wait_timer(self) -> None:
         if self._wait_timer is not None:
@@ -566,6 +613,9 @@ class PatrolMissionNode(Node):
                 "loop": self.config.loop,
                 "wait_at_waypoint_s": self.config.wait_at_waypoint_s,
                 "named_destination_wait_s": self.config.named_destination_wait_s,
+                "retry_failed_goals": self.config.retry_failed_goals,
+                "failed_goal_retry_delay_s": self.config.failed_goal_retry_delay_s,
+                "goal_retry_count": self._goal_retry_count,
                 "route_mode": self._route.mode if self._route is not None else "",
                 "mission_behavior": self._mission_behavior,
                 "resume_patrol_after_service": self._resume_patrol_after_service,

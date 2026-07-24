@@ -190,6 +190,14 @@ def _is_rear_or_side_ultrasonic(normalized_name: str) -> bool:
     )
 
 
+def _blocks_left_rotation(normalized_name: str) -> bool:
+    return normalized_name in {"left", "middle_back"} or "back_left" in normalized_name
+
+
+def _blocks_right_rotation(normalized_name: str) -> bool:
+    return normalized_name in {"right", "middle_back"} or "back_right" in normalized_name
+
+
 def update_directional_depth_safety_latch(
     state: DirectionalDepthSafetyLatchState,
     *,
@@ -281,10 +289,13 @@ def apply_ultrasonic_safety(
     stale_fail_closed = config.stale_blocks_forward and bool(ultrasonic_state.stale_sensors)
     front_blocked = stale_fail_closed or any("front" in name for name in blocked_sensors)
     rear_blocked = any(_is_rear_or_side_ultrasonic(name) for name in blocked_sensors)
-    left_blocked = "left" in blocked_sensors
-    right_blocked = "right" in blocked_sensors
+    left_rotation_blocked = any(_blocks_left_rotation(name) for name in blocked_sensors)
+    right_rotation_blocked = any(_blocks_right_rotation(name) for name in blocked_sensors)
     pure_rotation = abs(linear_x) <= 0.01 and abs(angular_z) > 0.0
-    turning_toward_side_obstacle = pure_rotation and ((left_blocked and angular_z > 0.0) or (right_blocked and angular_z < 0.0))
+    turning_toward_side_obstacle = pure_rotation and (
+        (left_rotation_blocked and angular_z > 0.0)
+        or (right_rotation_blocked and angular_z < 0.0)
+    )
     if linear_x > 0.0 and front_blocked:
         return 0.0, 0.0, True
     if linear_x < 0.0 and rear_blocked:

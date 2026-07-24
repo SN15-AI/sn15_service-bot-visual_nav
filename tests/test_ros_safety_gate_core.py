@@ -240,7 +240,34 @@ class SafetyGateCoreTests(TestCase):
         self.assertEqual(apply_ultrasonic_safety(0.08, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.08, 0.0, False))
         self.assertEqual(apply_ultrasonic_safety(-0.04, 0.0, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
         self.assertEqual(apply_ultrasonic_safety(0.0, -0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
-        self.assertEqual(apply_ultrasonic_safety(0.0, 0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.12, False))
+        self.assertEqual(apply_ultrasonic_safety(0.0, 0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+
+    def test_ultrasonic_rear_corners_block_matching_rotation_direction(self) -> None:
+        config = UltrasonicSafetyConfig(stop_distance_m=0.25)
+        state = ultrasonic_safety_state(
+            (
+                UltrasonicReading("back_left", 0.17, 0.03, 4.0, 0.01),
+                UltrasonicReading("back_right", 0.17, 0.03, 4.0, 0.01),
+            ),
+            expected_sensor_names=("back_left", "back_right"),
+            config=config,
+        )
+
+        self.assertEqual(state.blocked_sensors, ("back_left", "back_right"))
+        self.assertEqual(apply_ultrasonic_safety(0.0, 0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_ultrasonic_safety(0.0, -0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+
+    def test_ultrasonic_middle_back_blocks_either_rotation_direction(self) -> None:
+        config = UltrasonicSafetyConfig(stop_distance_m=0.25)
+        state = ultrasonic_safety_state(
+            (UltrasonicReading("middle_back", 0.18, 0.03, 4.0, 0.01),),
+            expected_sensor_names=("middle_back",),
+            config=config,
+        )
+
+        self.assertEqual(state.blocked_sensors, ("middle_back",))
+        self.assertEqual(apply_ultrasonic_safety(0.0, 0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
+        self.assertEqual(apply_ultrasonic_safety(0.0, -0.12, ultrasonic_state=state, latched_blocked=True, config=config), (0.0, 0.0, True))
 
     def test_ultrasonic_safety_treats_clear_saturated_readings_as_traversable(self) -> None:
         config = UltrasonicSafetyConfig(stop_distance_m=0.45)
@@ -333,6 +360,22 @@ class SafetyGateCoreTests(TestCase):
 
             self.assertNotIn("Spin", tags)
 
+    def test_patrol_behavior_tree_matches_bounded_motion_recovery_config(self) -> None:
+        tree_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_patrol" / "behavior_trees" / "sn15_patrol_replanning.xml"
+        root = ET.parse(tree_path).getroot()
+        tags = {element.tag for element in root.iter()}
+        backups = list(root.iter("BackUp"))
+
+        self.assertIn("Wait", tags)
+        self.assertIn("ClearEntireCostmap", tags)
+        self.assertIn("PathExpiringTimer", tags)
+        self.assertEqual(len(backups), 3)
+        self.assertTrue(all(backup.attrib.get("backup_dist") == "0.25" for backup in backups))
+        self.assertTrue(all(backup.attrib.get("backup_speed") == "0.035" for backup in backups))
+        self.assertTrue(all(timer.attrib.get("seconds") == "8" for timer in root.iter("PathExpiringTimer")))
+        self.assertIn("RoundRobin", tags)
+        self.assertNotIn("Spin", tags)
+
     def test_validation_behavior_trees_select_goal_checker_before_follow_path(self) -> None:
         tree_dir = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "behavior_trees"
         for tree_name in ("sn15_abort_on_stuck.xml", "sn15_through_poses_abort_on_stuck.xml"):
@@ -356,6 +399,24 @@ class SafetyGateCoreTests(TestCase):
         self.assertNotIn("spin", behavior_plugins)
         self.assertEqual(behavior_plugins, ["backup", "wait"])
         self.assertEqual(behavior_params["backup"]["plugin"], "nav2_behaviors::BackUp")
+        local_obstacle = params["local_costmap"]["local_costmap"]["ros__parameters"]["obstacle_layer"]
+        global_obstacle = params["global_costmap"]["global_costmap"]["ros__parameters"]["obstacle_layer"]
+        self.assertIn("rplidar_scan", local_obstacle["observation_sources"])
+        self.assertIn("rplidar_scan", global_obstacle["observation_sources"])
+        self.assertIn("ultrasonic_obstacle_scan", local_obstacle["observation_sources"])
+        self.assertIn("ultrasonic_obstacle_scan", global_obstacle["observation_sources"])
+        self.assertEqual(local_obstacle["rplidar_scan"]["topic"], "/scan")
+        self.assertEqual(global_obstacle["rplidar_scan"]["topic"], "/scan")
+        self.assertEqual(local_obstacle["ultrasonic_obstacle_scan"]["topic"], "/sn15/ultrasonic_obstacle_scan")
+        self.assertEqual(global_obstacle["ultrasonic_obstacle_scan"]["topic"], "/sn15/ultrasonic_obstacle_scan")
+        self.assertTrue(local_obstacle["rplidar_scan"]["marking"])
+        self.assertTrue(global_obstacle["rplidar_scan"]["marking"])
+        self.assertTrue(local_obstacle["rplidar_scan"]["clearing"])
+        self.assertTrue(global_obstacle["rplidar_scan"]["clearing"])
+        self.assertTrue(local_obstacle["rplidar_scan"]["inf_is_valid"])
+        self.assertTrue(global_obstacle["rplidar_scan"]["inf_is_valid"])
+        self.assertTrue(local_obstacle["ultrasonic_obstacle_scan"]["marking"])
+        self.assertTrue(local_obstacle["ultrasonic_obstacle_scan"]["clearing"])
 
     def test_fastdds_profile_disables_builtin_shm_transport(self) -> None:
         profile_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "fastdds_no_shm.xml"

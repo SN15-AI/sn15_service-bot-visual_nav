@@ -7,11 +7,12 @@ import math
 @dataclass(frozen=True)
 class BlockedForwardRecoveryConfig:
     forward_trigger_mps: float = 0.015
+    blocked_trigger_duration_s: float = 5.0
     backup_distance_m: float = 0.20
     backup_speed_mps: float = 0.04
     angular_speed_radps: float = 0.18
     command_duration_s: float = 0.8
-    cooldown_s: float = 0.2
+    cooldown_s: float = 5.0
     source_timeout_s: float = 0.6
     left_sector_min_rad: float = 0.20
     left_sector_max_rad: float = 0.95
@@ -21,6 +22,8 @@ class BlockedForwardRecoveryConfig:
     def validate(self) -> None:
         if self.forward_trigger_mps <= 0.0:
             raise ValueError("forward_trigger_mps must be positive")
+        if self.blocked_trigger_duration_s <= 0.0:
+            raise ValueError("blocked_trigger_duration_s must be positive")
         if self.backup_distance_m <= 0.0:
             raise ValueError("backup_distance_m must be positive")
         if self.backup_speed_mps <= 0.0:
@@ -130,6 +133,7 @@ def recovery_decision(
     turn_direction: int,
     config: BlockedForwardRecoveryConfig,
     blocked_output_linear_x_mps: float | None = None,
+    blocked_duration_s: float = 0.0,
 ) -> RecoveryDecision:
     config.validate()
     if now_s <= recovery_active_until_s:
@@ -146,4 +150,6 @@ def recovery_decision(
     )
     if not safety_blocked and not output_blocked:
         return RecoveryDecision(False, 0.0, 0.0, "not_blocked")
+    if blocked_duration_s < config.blocked_trigger_duration_s:
+        return RecoveryDecision(False, 0.0, 0.0, "waiting_for_persistent_block")
     return RecoveryDecision(True, -config.backup_speed_mps, 0.0, "triggered")

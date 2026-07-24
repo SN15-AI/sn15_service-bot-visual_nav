@@ -1973,7 +1973,9 @@ def create_app(config: WebTeleopConfig) -> FastAPI:
 
     @app.post("/api/robot-stack/kill")
     async def robot_stack_kill() -> JSONResponse:
-        return JSONResponse(robot_stack.kill())
+        result = robot_stack.kill()
+        service_robot.reset_status("robot stack was killed from the dashboard")
+        return JSONResponse(result)
 
     @app.get("/api/assignment-stack/status")
     async def assignment_stack_status() -> JSONResponse:
@@ -2516,6 +2518,7 @@ class RobotStackManager:
         process_starter: Any | None = None,
         process_killer: Any | None = None,
         process_group_getter: Any | None = None,
+        sleep_fn: Callable[[float], Any] | None = None,
     ) -> None:
         self.root_dir = root_dir
         self.launch_script = launch_script or root_dir / "scripts" / "launch_service_robot_stack"
@@ -2523,6 +2526,7 @@ class RobotStackManager:
         self._process_starter = process_starter or subprocess.Popen
         self._process_killer = process_killer or os.killpg
         self._process_group_getter = process_group_getter or os.getpgid
+        self._sleep_fn = sleep_fn or sleep
         self._lock = threading.RLock()
         self._process: subprocess.Popen[Any] | None = None
         self._status: dict[str, Any] = {
@@ -2648,6 +2652,35 @@ class RobotStackManager:
             return self._set_status("starting", "robot stack launch started; RViz should open from this command", str(log_path), extra=graph)
 
     def kill(self) -> dict[str, Any]:
+        pids = self._running_stack_pids()
+        killed_groups, errors = self._kill_process_groups(pids, signal.SIGTERM)
+        forced_groups: list[int] = []
+        if killed_groups:
+            self._sleep_fn(0.8)
+            remaining_pids = self._running_stack_pids()
+            forced_groups, force_errors = self._kill_process_groups(remaining_pids, signal.SIGKILL)
+            errors.extend(force_errors)
+
+        if killed_groups or forced_groups:
+            with self._lock:
+                self._process = None
+            message = f"kill signal sent to robot stack process group(s): {', '.join(str(pgid) for pgid in killed_groups)}"
+            if forced_groups:
+                message += f"; forced remaining group(s): {', '.join(str(pgid) for pgid in forced_groups)}"
+            return self._set_status(
+                "idle",
+                message,
+                "",
+                extra={"killed_process_groups": killed_groups, "forced_process_groups": forced_groups, "errors": errors},
+            )
+        if errors:
+            return self._set_status("error", f"failed to kill robot stack: {'; '.join(errors)}", self._last_log_path(), extra={"errors": errors})
+        with self._lock:
+            if self._process is not None and self._process.poll() is not None:
+                self._process = None
+        return self._set_status("idle", "robot stack is not running", "", extra={"killed_process_groups": [], "forced_process_groups": []})
+
+    def _running_stack_pids(self) -> set[int]:
         pids: set[int] = set()
         with self._lock:
             process = self._process
@@ -2655,7 +2688,9 @@ class RobotStackManager:
             pids.add(int(process.pid))
         pids.update(self._launch_process_pids())
         pids.update(self._stack_process_pids())
+        return pids
 
+    def _kill_process_groups(self, pids: set[int], sig: int) -> tuple[list[int], list[str]]:
         killed_groups: list[int] = []
         errors: list[str] = []
         own_pgid = int(os.getpgid(os.getpid()))
@@ -2666,28 +2701,13 @@ class RobotStackManager:
                     continue
                 if pgid in killed_groups:
                     continue
-                self._process_killer(pgid, signal.SIGTERM)
+                self._process_killer(pgid, sig)
                 killed_groups.append(pgid)
             except ProcessLookupError:
                 continue
             except Exception as exc:
                 errors.append(f"{pid}: {exc}")
-
-        if killed_groups:
-            with self._lock:
-                self._process = None
-            return self._set_status(
-                "idle",
-                f"kill signal sent to robot stack process group(s): {', '.join(str(pgid) for pgid in killed_groups)}",
-                "",
-                extra={"killed_process_groups": killed_groups, "errors": errors},
-            )
-        if errors:
-            return self._set_status("error", f"failed to kill robot stack: {'; '.join(errors)}", self._last_log_path(), extra={"errors": errors})
-        with self._lock:
-            if self._process is not None and self._process.poll() is not None:
-                self._process = None
-        return self._set_status("idle", "robot stack is not running", "", extra={"killed_process_groups": []})
+        return killed_groups, errors
 
     def _graph_status(self) -> dict[str, Any]:
         topic = "/sn15_patrol_mission/go_to"
@@ -2735,6 +2755,7 @@ class RobotStackManager:
 
     def _stack_process_pids(self) -> list[int]:
         patterns = (
+            "ros2 launch sn15_bringup sn15_vision_nav.launch.py",
             "sn15_drive_bridge",
             "controller_server",
             "planner_server",
@@ -2745,6 +2766,15 @@ class RobotStackManager:
             "sn15_safety_gate",
             "sn15_obstacle_stop_logger",
             "sn15_blocked_forward_recovery",
+            "sn15_navigation_supervisor",
+            "sn15_manual_teleop",
+            "sn15_manual_teleop_relay",
+            "sn15_vslam_gate",
+            "sn15_oak_usb_monitor",
+            "sn15_localization_scan_selector",
+            "sn15_robot_footprint_marker",
+            "sn15_amcl_jump_guard",
+            "sn15_lifecycle_active_guard",
             "sn15_ultrasonic_serial_bridge",
             "rplidar_composition",
             "component_container",
@@ -2752,6 +2782,13 @@ class RobotStackManager:
             "map_server",
             "amcl",
             "lifecycle_manager",
+            "velocity_smoother",
+            "waypoint_follower",
+            "smoother_server",
+            "route_server",
+            "behavior_server",
+            "docking_server",
+            "static_transform_publisher",
         )
         pids: set[int] = set()
         own_pid = os.getpid()
@@ -3116,6 +3153,9 @@ class PatrolServiceManager:
             return stopped
         sleep(0.25)
         return self.publish("patrol", flow="patrol")
+
+    def reset_status(self, message: str = "service robot stack is stopped") -> dict[str, Any]:
+        return self._set_status("idle", message, "", "")
 
     def service_mode(self, mode: str, tables: list[str]) -> dict[str, Any]:
         normalized_mode = mode.strip().lower()

@@ -644,6 +644,17 @@ class PatrolServiceManagerTests(unittest.TestCase):
         self.assertEqual(status["last_command"], "stop")
         self.assertTrue(status["mission_state_available"])
 
+    def test_reset_status_clears_stale_active_command(self) -> None:
+        manager = PatrolServiceManager(command_runner=lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="published\n", stderr=""))
+
+        manager.service_mode("mode3", ["t3"])
+        status = manager.reset_status("robot stack was killed from the dashboard")
+
+        self.assertEqual(status["state"], "idle")
+        self.assertEqual(status["message"], "robot stack was killed from the dashboard")
+        self.assertEqual(status["last_command"], "")
+        self.assertEqual(status["last_flow"], "")
+
     def test_single_table_modes_reject_multiple_tables(self) -> None:
         manager = PatrolServiceManager(command_runner=lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""))
 
@@ -944,9 +955,10 @@ class RobotStackManagerTests(unittest.TestCase):
 
     def test_kill_terminates_detected_launch_process_group(self) -> None:
         killed: list[tuple[int, int]] = []
+        live = {"value": True}
 
         def runner(args: list[str], **_: object) -> SimpleNamespace:
-            if args[:2] == ["pgrep", "-f"]:
+            if live["value"] and args[:2] == ["pgrep", "-f"]:
                 return SimpleNamespace(returncode=0, stdout="1234\n", stderr="")
             return SimpleNamespace(returncode=1, stdout="", stderr="node not found")
 
@@ -955,15 +967,42 @@ class RobotStackManagerTests(unittest.TestCase):
             command_runner=runner,
             process_killer=lambda pgid, sig: killed.append((pgid, sig)),
             process_group_getter=lambda pid: 9000 + pid,
+            sleep_fn=lambda _: live.update(value=False),
         )
 
         result = manager.kill()
 
         self.assertEqual(result["state"], "idle")
         self.assertEqual(result["killed_process_groups"], [10234])
+        self.assertEqual(result["forced_process_groups"], [])
         self.assertEqual(killed, [(10234, signal.SIGTERM)])
 
     def test_kill_terminates_orphaned_stack_node_processes(self) -> None:
+        killed: list[tuple[int, int]] = []
+        live = {"value": True}
+
+        def runner(args: list[str], **_: object) -> SimpleNamespace:
+            if live["value"] and args[:2] == ["pgrep", "-f"] and args[2] == "sn15_drive_bridge":
+                return SimpleNamespace(returncode=0, stdout="2222\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+        manager = RobotStackManager(
+            root_dir=Path(tempfile.mkdtemp()),
+            command_runner=runner,
+            process_killer=lambda pgid, sig: killed.append((pgid, sig)),
+            process_group_getter=lambda pid: 7000 + pid,
+            sleep_fn=lambda _: live.update(value=False),
+        )
+
+        result = manager.kill()
+
+        self.assertEqual(result["state"], "idle")
+        self.assertEqual(result["log_path"], "")
+        self.assertEqual(result["killed_process_groups"], [9222])
+        self.assertEqual(result["forced_process_groups"], [])
+        self.assertEqual(killed, [(9222, signal.SIGTERM)])
+
+    def test_kill_forces_stack_process_group_when_sigterm_does_not_clear_it(self) -> None:
         killed: list[tuple[int, int]] = []
 
         def runner(args: list[str], **_: object) -> SimpleNamespace:
@@ -976,14 +1015,15 @@ class RobotStackManagerTests(unittest.TestCase):
             command_runner=runner,
             process_killer=lambda pgid, sig: killed.append((pgid, sig)),
             process_group_getter=lambda pid: 7000 + pid,
+            sleep_fn=lambda _: None,
         )
 
         result = manager.kill()
 
         self.assertEqual(result["state"], "idle")
-        self.assertEqual(result["log_path"], "")
         self.assertEqual(result["killed_process_groups"], [9222])
-        self.assertEqual(killed, [(9222, signal.SIGTERM)])
+        self.assertEqual(result["forced_process_groups"], [9222])
+        self.assertEqual(killed, [(9222, signal.SIGTERM), (9222, signal.SIGKILL)])
 
     def test_kill_does_not_terminate_dashboard_process_group(self) -> None:
         own_pgid = os.getpgid(os.getpid())
@@ -1005,6 +1045,7 @@ class RobotStackManagerTests(unittest.TestCase):
 
         self.assertEqual(result["state"], "idle")
         self.assertEqual(result["killed_process_groups"], [])
+        self.assertEqual(result["forced_process_groups"], [])
         self.assertEqual(killed, [])
 
     def test_kill_reports_idle_when_stack_is_not_running(self) -> None:
@@ -1018,6 +1059,7 @@ class RobotStackManagerTests(unittest.TestCase):
         self.assertEqual(result["state"], "idle")
         self.assertEqual(result["log_path"], "")
         self.assertEqual(result["killed_process_groups"], [])
+        self.assertEqual(result["forced_process_groups"], [])
 
 
 class StaticManeuverReportTests(unittest.TestCase):

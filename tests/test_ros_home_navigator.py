@@ -272,7 +272,7 @@ class HomeNavigatorNav2ConfigTests(TestCase):
                 f"RecoveryNode {node.attrib.get('name', '<unnamed>')} must have exactly two children",
             )
 
-    def test_follow_path_recovery_wraps_goal_checker_selector_with_follow_path(self) -> None:
+    def test_follow_path_recovery_clears_local_costmap_without_reusing_backup_path(self) -> None:
         tree_path = self.repo_root / "ros2_ws/src/sn15_bringup/behavior_trees/sn15_replanning_with_backtrack.xml"
         root = ET.parse(tree_path).getroot()
         follow_recovery = next(node for node in root.iter("RecoveryNode") if node.attrib.get("name") == "FollowPath")
@@ -282,7 +282,30 @@ class HomeNavigatorNav2ConfigTests(TestCase):
         self.assertEqual(children[0].attrib.get("name"), "SelectGoalCheckerAndFollowPath")
         self.assertEqual([child.tag for child in children[0]], ["GoalCheckerSelector", "FollowPath"])
         self.assertEqual(children[1].tag, "Sequence")
-        self.assertEqual([child.tag for child in children[1]], ["WouldAControllerRecoveryHelp", "ClearEntireCostmap"])
+        self.assertEqual([child.tag for child in children[1]], ["WouldAControllerRecoveryHelp", "ClearEntireCostmap", "BackUp"])
+        backup = next(child for child in children[1] if child.tag == "BackUp")
+        self.assertEqual(backup.attrib.get("backup_dist"), "0.25")
+        self.assertEqual(backup.attrib.get("backup_speed"), "0.035")
+
+    def test_planner_recovery_clears_costmaps_and_backs_up_before_navigation_recovery(self) -> None:
+        tree_path = self.repo_root / "ros2_ws/src/sn15_bringup/behavior_trees/sn15_replanning_with_backtrack.xml"
+        root = ET.parse(tree_path).getroot()
+        planner_recovery = next(node for node in root.iter("RecoveryNode") if node.attrib.get("name") == "ComputePathToPose")
+        children = [child for child in list(planner_recovery) if isinstance(child.tag, str)]
+
+        self.assertEqual(children[1].tag, "Sequence")
+        self.assertEqual(
+            [child.tag for child in children[1]],
+            ["WouldAPlannerRecoveryHelp", "ClearEntireCostmap", "ClearEntireCostmap", "BackUp"],
+        )
+        clear_services = [child.attrib.get("service_name") for child in children[1] if child.tag == "ClearEntireCostmap"]
+        self.assertEqual(
+            clear_services,
+            ["global_costmap/clear_entirely_global_costmap", "local_costmap/clear_entirely_local_costmap"],
+        )
+        backup = next(child for child in children[1] if child.tag == "BackUp")
+        self.assertEqual(backup.attrib.get("backup_dist"), "0.25")
+        self.assertEqual(backup.attrib.get("backup_speed"), "0.035")
 
     def test_precise_home_goal_checker_is_tighter_and_not_stateful(self) -> None:
         params = (

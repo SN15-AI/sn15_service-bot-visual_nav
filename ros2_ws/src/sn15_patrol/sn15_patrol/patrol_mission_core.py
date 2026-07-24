@@ -50,6 +50,8 @@ class PatrolMissionConfig:
     wait_at_waypoint_s: float = 1.0
     named_destination_wait_s: float = 30.0
     goal_timeout_s: float = 0.0
+    retry_failed_goals: bool = True
+    failed_goal_retry_delay_s: float = 2.0
     loop: bool = True
     require_vslam_ready: bool = True
     vslam_health_topic: str = "/sn15_vslam_gate/health"
@@ -77,6 +79,8 @@ class PatrolMissionConfig:
             raise ValueError("named_destination_wait_s must be non-negative")
         if self.goal_timeout_s < 0.0:
             raise ValueError("goal_timeout_s must be non-negative")
+        if self.failed_goal_retry_delay_s < 0.0:
+            raise ValueError("failed_goal_retry_delay_s must be non-negative")
         if self.vslam_health_timeout_s <= 0.0:
             raise ValueError("vslam_health_timeout_s must be positive")
         if self.navigation_supervisor_timeout_s <= 0.0:
