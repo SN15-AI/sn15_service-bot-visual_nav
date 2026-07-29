@@ -32,7 +32,7 @@
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
               <ClearEntireCostmap name="ClearLocalCostmap-BeforePlanningBackUp" service_name="local_costmap/clear_entirely_local_costmap"/>
-              <BackUp backup_dist="0.25" backup_speed="0.035" time_allowance="12"/>
+              <BackUp backup_dist="0.10" backup_speed="0.04" time_allowance="5"/>
             </Sequence>
           </RecoveryNode>
         </RateController>
@@ -44,7 +44,7 @@
           <Sequence>
             <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
             <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
-            <BackUp backup_dist="0.25" backup_speed="0.035" time_allowance="12"/>
+            <BackUp backup_dist="0.10" backup_speed="0.04" time_allowance="5"/>
           </Sequence>
         </RecoveryNode>
       </PipelineSequence>
@@ -60,8 +60,8 @@
               <ClearEntireCostmap name="ClearLocalCostmap-Recovery" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Recovery" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
-            <BackUp backup_dist="0.25" backup_speed="0.035" time_allowance="12"/>
-            <Wait wait_duration="1.0"/>
+            <BackUp backup_dist="0.10" backup_speed="0.04" time_allowance="5"/>
+            <Wait wait_duration="0.5"/>
           </RoundRobin>
         </ReactiveFallback>
       </Sequence>

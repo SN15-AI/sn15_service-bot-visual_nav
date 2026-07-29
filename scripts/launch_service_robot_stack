@@ -21,6 +21,7 @@ exec ros2 launch sn15_bringup sn15_vision_nav.launch.py \
   real_drive:=True \
   arm_token:=ARM_SN15_DRIVE \
   drive_confirm:=ROAST_COMPATIBLE_MOTION \
+  enable_depth_obstacle_scan:=True \
   enable_patrol_mission:=True \
   patrol_confirm:=SN15_PATROL \
   patrol_points_path:="${PWD}/ros2_ws/src/sn15_patrol/patrol_points/service_points.txt"

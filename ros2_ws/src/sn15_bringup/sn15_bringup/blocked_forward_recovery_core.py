@@ -8,7 +8,7 @@ import math
 class BlockedForwardRecoveryConfig:
     forward_trigger_mps: float = 0.015
     blocked_trigger_duration_s: float = 5.0
-    backup_distance_m: float = 0.20
+    backup_distance_m: float = 0.10
     backup_speed_mps: float = 0.04
     angular_speed_radps: float = 0.18
     command_duration_s: float = 0.8

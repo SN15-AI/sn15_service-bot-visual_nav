@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import subprocess
+import time
 
 
 class GpuPreflightError(RuntimeError):
@@ -10,17 +11,25 @@ class GpuPreflightError(RuntimeError):
 
 
 def _run_nvidia_smi_query() -> str:
-    completed = subprocess.run(
-        ["nvidia-smi", "-q"],
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        timeout=5.0,
+    last_completed: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(3):
+        completed = subprocess.run(
+            ["nvidia-smi", "-q"],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=5.0,
+        )
+        if completed.returncode == 0:
+            return completed.stdout
+        last_completed = completed
+        if attempt < 2:
+            time.sleep(0.5)
+    assert last_completed is not None
+    raise GpuPreflightError(
+        f"nvidia-smi -q failed with exit code {last_completed.returncode}: {last_completed.stdout.strip()}"
     )
-    if completed.returncode != 0:
-        raise GpuPreflightError(f"nvidia-smi -q failed with exit code {completed.returncode}: {completed.stdout.strip()}")
-    return completed.stdout
 
 
 def validate_nvidia_smi_health(query_output: str) -> None:

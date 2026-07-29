@@ -30,6 +30,7 @@ class VslamGateConfig:
     max_valid_linear_speed_mps: float = 0.75
     max_valid_angular_speed_radps: float = 1.5
     max_valid_position_jump_m: float = 0.35
+    max_absolute_position_m: float = 0.0
     max_distance_from_start_m: float = 0.0
     reseed_after_invalid_s: float = 2.0
     allow_automatic_reseed: bool = True
@@ -53,6 +54,8 @@ class VslamGateConfig:
             raise ValueError("max_valid_angular_speed_radps must be positive")
         if self.max_valid_position_jump_m <= 0.0:
             raise ValueError("max_valid_position_jump_m must be positive")
+        if self.max_absolute_position_m < 0.0:
+            raise ValueError("max_absolute_position_m must be non-negative")
         if self.max_distance_from_start_m < 0.0:
             raise ValueError("max_distance_from_start_m must be non-negative")
         if self.reseed_after_invalid_s <= self.max_odom_age_s:
@@ -140,6 +143,13 @@ class VslamGateState:
         x_m = float(pose.position.x)
         y_m = float(pose.position.y)
         yaw_rad = yaw_from_quaternion(pose.orientation)
+        if self.config.max_absolute_position_m > 0.0:
+            distance_from_origin_m = sqrt(x_m * x_m + y_m * y_m)
+            if distance_from_origin_m > self.config.max_absolute_position_m:
+                return self._reject_transient_outlier(
+                    f"odometry absolute position implausible: {distance_from_origin_m:.3f}m",
+                    q_norm,
+                )
         if self.start_x_m is None or self.start_y_m is None:
             self.start_x_m = x_m
             self.start_y_m = y_m

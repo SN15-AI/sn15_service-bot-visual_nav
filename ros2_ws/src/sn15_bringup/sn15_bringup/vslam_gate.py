@@ -61,6 +61,7 @@ class VslamOdometryGate(Node):
         self.declare_parameter("max_valid_linear_speed_mps", 0.75)
         self.declare_parameter("max_valid_angular_speed_radps", 1.5)
         self.declare_parameter("max_valid_position_jump_m", 0.35)
+        self.declare_parameter("max_absolute_position_m", 0.0)
         self.declare_parameter("max_distance_from_start_m", 0.0)
         self.declare_parameter("reseed_after_invalid_s", 2.0)
         self.declare_parameter("allow_automatic_reseed", True)
@@ -87,6 +88,7 @@ class VslamOdometryGate(Node):
             max_valid_linear_speed_mps=float(self.get_parameter("max_valid_linear_speed_mps").value),
             max_valid_angular_speed_radps=float(self.get_parameter("max_valid_angular_speed_radps").value),
             max_valid_position_jump_m=float(self.get_parameter("max_valid_position_jump_m").value),
+            max_absolute_position_m=float(self.get_parameter("max_absolute_position_m").value),
             max_distance_from_start_m=float(self.get_parameter("max_distance_from_start_m").value),
             reseed_after_invalid_s=float(self.get_parameter("reseed_after_invalid_s").value),
             allow_automatic_reseed=bool(self.get_parameter("allow_automatic_reseed").value),
