@@ -8,11 +8,12 @@ import math
 class BlockedForwardRecoveryConfig:
     forward_trigger_mps: float = 0.015
     blocked_trigger_duration_s: float = 5.0
-    backup_distance_m: float = 0.10
-    backup_speed_mps: float = 0.04
+    backup_distance_m: float = 0.05
+    backup_speed_mps: float = 0.055
     angular_speed_radps: float = 0.18
     command_duration_s: float = 0.8
     cooldown_s: float = 5.0
+    clear_cancel_duration_s: float = 0.25
     source_timeout_s: float = 0.6
     left_sector_min_rad: float = 0.20
     left_sector_max_rad: float = 0.95
@@ -34,6 +35,8 @@ class BlockedForwardRecoveryConfig:
             raise ValueError("command_duration_s must be positive")
         if self.cooldown_s < 0.0:
             raise ValueError("cooldown_s must be non-negative")
+        if self.clear_cancel_duration_s < 0.0:
+            raise ValueError("clear_cancel_duration_s must be non-negative")
         if self.source_timeout_s <= 0.0:
             raise ValueError("source_timeout_s must be positive")
         if self.left_sector_max_rad <= self.left_sector_min_rad:
@@ -44,6 +47,10 @@ class BlockedForwardRecoveryConfig:
     @property
     def backup_duration_s(self) -> float:
         return self.backup_distance_m / self.backup_speed_mps
+
+    @property
+    def recovery_duration_s(self) -> float:
+        return self.backup_duration_s + self.command_duration_s
 
 
 @dataclass(frozen=True)
@@ -127,6 +134,7 @@ def recovery_decision(
     nav_linear_x_mps: float,
     nav_age_s: float,
     safety_blocked: bool,
+    recovery_started_s: float,
     recovery_active_until_s: float,
     last_recovery_end_s: float,
     now_s: float,
@@ -137,7 +145,11 @@ def recovery_decision(
 ) -> RecoveryDecision:
     config.validate()
     if now_s <= recovery_active_until_s:
-        return RecoveryDecision(True, -config.backup_speed_mps, 0.0, "active_recovery")
+        elapsed_s = max(0.0, now_s - recovery_started_s)
+        if elapsed_s < config.backup_duration_s:
+            return RecoveryDecision(True, -config.backup_speed_mps, 0.0, "active_backup")
+        turn = 1 if turn_direction >= 0 else -1
+        return RecoveryDecision(True, 0.0, turn * config.angular_speed_radps, "active_turn")
     if now_s - last_recovery_end_s < config.cooldown_s:
         return RecoveryDecision(False, 0.0, 0.0, "cooldown")
     if nav_age_s > config.source_timeout_s:

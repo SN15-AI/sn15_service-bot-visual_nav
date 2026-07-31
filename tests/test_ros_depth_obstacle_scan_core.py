@@ -193,11 +193,41 @@ class DepthObstacleScanCoreTests(TestCase):
         self.assertEqual(unsupported.obstacle_points, 1)
         self.assertTrue(all(np.isinf(value) for value in unsupported.ranges))
 
+    def test_row_roi_rejects_top_and_bottom_depth_bands(self) -> None:
+        depth = np.zeros((10, 5), dtype=np.float32)
+        depth[0, 2] = 1.0
+        depth[5, 2] = 1.0
+        depth[9, 2] = 1.0
+        cfg = DepthObstacleScanConfig(
+            camera_z_m=0.45,
+            min_obstacle_height_m=0.10,
+            max_obstacle_height_m=1.2,
+            angle_min_rad=-1.0,
+            angle_max_rad=1.0,
+            angle_increment_rad=0.1,
+            row_stride=1,
+            col_stride=1,
+            row_min_ratio=0.2,
+            row_max_ratio=0.8,
+            min_points_per_bin=1,
+            self_mask_front_m=0.0,
+            self_mask_rear_m=0.0,
+            self_mask_half_width_m=0.0,
+        )
+
+        result = depth_to_obstacle_scan(depth, CameraIntrinsics(fx=100.0, fy=100.0, cx=2.0, cy=5.0), cfg)
+
+        self.assertEqual(result.sampled_points, 30)
+        self.assertEqual(result.valid_depth_points, 1)
+        self.assertEqual(result.obstacle_points, 1)
+
     def test_rejects_invalid_config(self) -> None:
         with self.assertRaisesRegex(ValueError, "min_obstacle_height"):
             DepthObstacleScanConfig(min_obstacle_height_m=-0.1).validate()
         with self.assertRaisesRegex(ValueError, "min_points_per_bin"):
             DepthObstacleScanConfig(min_points_per_bin=0).validate()
+        with self.assertRaisesRegex(ValueError, "row ROI"):
+            DepthObstacleScanConfig(row_min_ratio=0.9, row_max_ratio=0.2).validate()
 
     def test_blocked_stop_scan_ranges_fill_every_bin_at_range_min(self) -> None:
         cfg = DepthObstacleScanConfig(angle_min_rad=-0.2, angle_max_rad=0.2, angle_increment_rad=0.2, range_min_m=0.15)

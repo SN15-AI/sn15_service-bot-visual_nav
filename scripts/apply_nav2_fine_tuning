@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+ROS_DISTRO="${SN15_ROS_DISTRO:-jazzy}"
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
+source ros2_ws/install/setup.bash
+
+export ROS_LOG_DIR="${ROS_LOG_DIR:-${PWD}/data/runs/ros_logs}"
+mkdir -p "${ROS_LOG_DIR}"
+
+PARAM_FILE="${1:-ros2_ws/install/sn15_bringup/share/sn15_bringup/config/nav2_fine_tuning.yaml}"
+
+nodes=(
+  /controller_server
+  /planner_server
+  /local_costmap/local_costmap
+  /global_costmap/global_costmap
+  /behavior_server
+  /sn15_safety_gate
+  /sn15_obstacle_stop_logger
+  /sn15_depth_scan_projector
+  /sn15_ultrasonic_obstacle_scan
+  /sn15_blocked_forward_recovery
+)
+
+for node in "${nodes[@]}"; do
+  if ros2 node list --no-daemon | grep -Fxq "${node}"; then
+    echo "loading ${node}"
+    ros2 param load "${node}" "${PARAM_FILE}" || true
+  else
+    echo "skip ${node}: not running"
+  fi
+done

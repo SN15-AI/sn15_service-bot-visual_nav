@@ -32,6 +32,8 @@ class DepthObstacleScanConfig:
     angle_increment_rad: float = 0.01
     row_stride: int = 3
     col_stride: int = 2
+    row_min_ratio: float = 0.0
+    row_max_ratio: float = 1.0
     min_points_per_bin: int = 2
     self_mask_front_m: float = 0.36
     self_mask_rear_m: float = 0.34
@@ -50,6 +52,8 @@ class DepthObstacleScanConfig:
             raise ValueError("angle_increment_rad must be positive")
         if self.row_stride <= 0 or self.col_stride <= 0:
             raise ValueError("row_stride and col_stride must be positive")
+        if not (0.0 <= self.row_min_ratio < self.row_max_ratio <= 1.0):
+            raise ValueError("row ROI ratios must satisfy 0.0 <= min < max <= 1.0")
         if self.min_points_per_bin <= 0:
             raise ValueError("min_points_per_bin must be positive")
         if self.self_mask_front_m < 0.0 or self.self_mask_rear_m < 0.0 or self.self_mask_half_width_m < 0.0:
@@ -78,13 +82,18 @@ def depth_to_obstacle_scan(
         raise ValueError("depth_m must be a 2D array")
 
     height, width = depth_m.shape
-    rows = np.arange(0, height, config.row_stride, dtype=np.float32)
+    row_start = int(np.floor(np.float32(height) * np.float32(config.row_min_ratio)))
+    row_end = int(np.ceil(np.float32(height) * np.float32(config.row_max_ratio)))
+    row_start = max(0, min(row_start, height))
+    row_end = max(row_start + 1, min(row_end, height))
+
+    rows = np.arange(row_start, row_end, config.row_stride, dtype=np.float32)
     cols = np.arange(0, width, config.col_stride, dtype=np.float32)
     if rows.size == 0 or cols.size == 0:
         return _empty_scan(config, 0, 0, 0, 0, 0, 0)
 
     uu, vv = np.meshgrid(cols, rows)
-    sampled = depth_m[:: config.row_stride, :: config.col_stride].astype(np.float32, copy=False)
+    sampled = depth_m[row_start:row_end: config.row_stride, :: config.col_stride].astype(np.float32, copy=False)
     sampled_points = int(sampled.size)
     finite = np.isfinite(sampled) & (sampled > 0.0)
     valid_depth_points = int(np.count_nonzero(finite))

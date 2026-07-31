@@ -83,6 +83,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             nav_linear_x_mps=0.08,
             nav_age_s=0.1,
             safety_blocked=True,
+            recovery_started_s=0.0,
             recovery_active_until_s=0.0,
             last_recovery_end_s=-10.0,
             now_s=1.0,
@@ -102,6 +103,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             nav_linear_x_mps=0.08,
             nav_age_s=0.1,
             safety_blocked=False,
+            recovery_started_s=0.0,
             recovery_active_until_s=0.0,
             last_recovery_end_s=-10.0,
             now_s=1.0,
@@ -122,6 +124,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             nav_linear_x_mps=0.08,
             nav_age_s=0.1,
             safety_blocked=True,
+            recovery_started_s=0.0,
             recovery_active_until_s=0.0,
             last_recovery_end_s=-10.0,
             now_s=1.0,
@@ -142,6 +145,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
                 nav_linear_x_mps=0.08,
                 nav_age_s=0.6,
                 safety_blocked=True,
+                recovery_started_s=0.0,
                 recovery_active_until_s=0.0,
                 last_recovery_end_s=-10.0,
                 now_s=1.0,
@@ -155,6 +159,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
                 nav_linear_x_mps=0.08,
                 nav_age_s=0.1,
                 safety_blocked=False,
+                recovery_started_s=0.0,
                 recovery_active_until_s=0.0,
                 last_recovery_end_s=-10.0,
                 now_s=1.0,
@@ -170,6 +175,7 @@ class BlockedForwardRecoveryCoreTests(TestCase):
             nav_linear_x_mps=0.08,
             nav_age_s=0.1,
             safety_blocked=True,
+            recovery_started_s=0.0,
             recovery_active_until_s=0.0,
             last_recovery_end_s=1.0,
             now_s=1.2,
@@ -179,6 +185,41 @@ class BlockedForwardRecoveryCoreTests(TestCase):
 
         self.assertFalse(decision.active)
         self.assertEqual(decision.reason, "cooldown")
+
+    def test_active_recovery_backs_up_then_turns(self) -> None:
+        cfg = BlockedForwardRecoveryConfig(backup_distance_m=0.05, backup_speed_mps=0.05, angular_speed_radps=0.2)
+
+        backing = recovery_decision(
+            nav_linear_x_mps=0.08,
+            nav_age_s=0.1,
+            safety_blocked=True,
+            recovery_started_s=10.0,
+            recovery_active_until_s=12.0,
+            last_recovery_end_s=-10.0,
+            now_s=10.5,
+            turn_direction=-1,
+            config=cfg,
+            blocked_duration_s=5.0,
+        )
+        turning = recovery_decision(
+            nav_linear_x_mps=0.08,
+            nav_age_s=0.1,
+            safety_blocked=True,
+            recovery_started_s=10.0,
+            recovery_active_until_s=12.0,
+            last_recovery_end_s=-10.0,
+            now_s=11.2,
+            turn_direction=-1,
+            config=cfg,
+            blocked_duration_s=5.0,
+        )
+
+        self.assertEqual(backing.reason, "active_backup")
+        self.assertEqual(backing.linear_x_mps, -0.05)
+        self.assertEqual(backing.angular_z_radps, 0.0)
+        self.assertEqual(turning.reason, "active_turn")
+        self.assertEqual(turning.linear_x_mps, 0.0)
+        self.assertEqual(turning.angular_z_radps, -0.2)
 
     def test_turns_toward_more_open_sector(self) -> None:
         cfg = BlockedForwardRecoveryConfig()

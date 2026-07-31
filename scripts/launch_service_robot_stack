@@ -15,9 +15,12 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
 export XAUTHORITY="${XAUTHORITY:-/run/user/1000/gdm/Xauthority}"
 
 exec ros2 launch sn15_bringup sn15_vision_nav.launch.py \
+  nav2_params:="${PWD}/ros2_ws/src/sn15_bringup/config/nav2_params_fused_odom.yaml" \
   use_nav2:=True \
   use_rviz:=True \
   enable_rviz_teleop:=True \
+  enable_fused_odom:=True \
+  enable_wheel_feedback:=True \
   real_drive:=True \
   arm_token:=ARM_SN15_DRIVE \
   drive_confirm:=ROAST_COMPATIBLE_MOTION \

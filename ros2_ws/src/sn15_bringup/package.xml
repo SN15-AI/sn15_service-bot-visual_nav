@@ -33,6 +33,8 @@
   <exec_depend>isaac_ros_bi3d_freespace</exec_depend>
   <exec_depend>isaac_ros_unet</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>nav2_costmap_2d</exec_depend>
+  <exec_depend>nav2_navfn_planner</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>nav2_rviz_plugins</exec_depend>
   <exec_depend>nav2_collision_monitor</exec_depend>

@@ -397,28 +397,29 @@ def generate_launch_description() -> LaunchDescription:
                 "odom0_differential": False,
                 "odom0_relative": False,
                 "odom0_twist_rejection_threshold": 1.5,
-                "odom1": "/sn15_vslam_gate/odometry",
-                "odom1_config": [
+                "imu0": vslam_imu_topic,
+                "imu0_config": [
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
                     True,
-                    True,
-                    False,
-                    False,
-                    False,
-                    True,
-                    False,
-                    False,
-                    False,
-                    False,
-                    False,
-                    False,
                     False,
                     False,
                     False,
                 ],
-                "odom1_queue_size": 10,
-                "odom1_differential": False,
-                "odom1_relative": True,
-                "odom1_pose_rejection_threshold": 1.0,
+                "imu0_queue_size": 30,
+                "imu0_differential": False,
+                "imu0_relative": False,
+                "imu0_angular_velocity_rejection_threshold": 1.0,
+                "imu0_remove_gravitational_acceleration": True,
             }
         ],
     )
@@ -702,7 +703,7 @@ def generate_launch_description() -> LaunchDescription:
             }
         ],
         remappings=[
-            ("rplidar_scan", "/scan"),
+            ("rplidar_scan", "/sn15/rplidar/filtered_scan"),
             ("oak_scan", "/oak/rgbd/scan"),
             ("selected_scan", localization_scan_topic),
         ],
@@ -853,11 +854,12 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "forward_trigger_mps": 0.015,
                 "blocked_trigger_duration_s": 5.0,
-                "backup_distance_m": 0.10,
-                "backup_speed_mps": 0.04,
+                "backup_distance_m": 0.05,
+                "backup_speed_mps": 0.055,
                 "angular_speed_radps": 0.18,
                 "command_duration_s": 0.8,
                 "cooldown_s": 5.0,
+                "clear_cancel_duration_s": 0.25,
                 "source_timeout_s": 0.70,
                 "publish_period_s": 0.05,
             }
@@ -1015,19 +1017,21 @@ def generate_launch_description() -> LaunchDescription:
                 "camera_x_m": 0.18,
                 "camera_y_m": 0.0,
                 "camera_z_m": 0.62,
-                "min_obstacle_height_m": 0.12,
-                "max_obstacle_height_m": 1.20,
+                "min_obstacle_height_m": 0.30,
+                "max_obstacle_height_m": 1.10,
                 "range_min_m": 0.20,
                 "range_max_m": navigation_depth_range_m,
-                "angle_min_rad": -0.95,
-                "angle_max_rad": 0.95,
+                "angle_min_rad": -0.45,
+                "angle_max_rad": 0.45,
                 "angle_increment_rad": 0.01,
                 "row_stride": 3,
                 "col_stride": 2,
-                "min_points_per_bin": 4,
-                "self_mask_front_m": 0.30,
-                "self_mask_rear_m": 0.30,
-                "self_mask_half_width_m": 0.23,
+                "row_min_ratio": 0.25,
+                "row_max_ratio": 0.70,
+                "min_points_per_bin": 8,
+                "self_mask_front_m": 0.55,
+                "self_mask_rear_m": 0.34,
+                "self_mask_half_width_m": 0.32,
                 "stamp_scans_with_current_time": True,
                 "stale_depth_stop_timeout_s": 0.75,
                 "watchdog_publish_period_s": 0.10,
@@ -1039,6 +1043,38 @@ def generate_launch_description() -> LaunchDescription:
             ("depth", depth_obstacle_depth_topic),
             ("depth_camera_info", depth_obstacle_camera_info_topic),
             ("scan", "/oak/rgbd/scan"),
+        ],
+    )
+
+    oak_pointcloud_sanitizer = Node(
+        package="sn15_bringup",
+        executable="sn15_pointcloud_sanitizer",
+        name="sn15_pointcloud_sanitizer",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "('",
+                    use_nav2,
+                    "'.lower() in ['true', '1', 'yes']) and ('",
+                    oak_enable_pointcloud,
+                    "'.lower() in ['true', '1', 'yes'])",
+                ]
+            )
+        ),
+        parameters=[
+            {
+                "min_depth_m": 0.20,
+                "max_depth_m": navigation_depth_range_m,
+                "voxel_leaf_m": 0.05,
+                "min_points_per_voxel": 2,
+                "max_points": 12000,
+                "log_period_s": 5.0,
+            }
+        ],
+        remappings=[
+            ("points_in", "/oak/rgbd/points"),
+            ("points_out", "/oak/rgbd/points_nav"),
         ],
     )
 
@@ -1236,6 +1272,29 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
+    rplidar_self_filter = Node(
+        package="sn15_bringup",
+        executable="sn15_scan_self_filter",
+        name="sn15_rplidar_self_filter",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_rplidar, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "sensor_x_m": 0.205,
+                "sensor_y_m": 0.0,
+                "sensor_yaw_rad": 3.19,
+                "mask_front_m": 0.25,
+                "mask_rear_m": 0.12,
+                "mask_half_width_m": 0.48,
+                "state_publish_every_n": 20,
+            }
+        ],
+        remappings=[
+            ("scan_in", "/scan"),
+            ("scan_out", "/sn15/rplidar/filtered_scan"),
+        ],
+    )
+
     front_ultrasonic_serial_bridge = Node(
         package="sn15_bringup",
         executable="sn15_ultrasonic_serial_bridge",
@@ -1295,7 +1354,7 @@ def generate_launch_description() -> LaunchDescription:
                 "rear_mark_distance_m": 0.25,
                 "side_mark_distance_m": 0.30,
                 "clear_range_m": 0.90,
-                "mark_half_width_rad": 0.08,
+                "mark_half_width_rad": 0.12,
                 "publish_period_s": 0.10,
             }
         ],
@@ -1848,7 +1907,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("ess_input_layer_height", default_value="288"),
             DeclareLaunchArgument("depth_obstacle_depth_topic", default_value="/oak/stereo/image_raw"),
             DeclareLaunchArgument("depth_obstacle_camera_info_topic", default_value="/oak/stereo/camera_info"),
-            DeclareLaunchArgument("navigation_depth_range_m", default_value="3.0"),
+            DeclareLaunchArgument("navigation_depth_range_m", default_value="5.0"),
             DeclareLaunchArgument("nav2_activation_delay_s", default_value="4.0"),
             DeclareLaunchArgument("nvblox_activation_delay_s", default_value="1.0"),
             DeclareLaunchArgument("safety_max_reverse_linear_mps", default_value="0.04"),
@@ -1967,6 +2026,7 @@ def generate_launch_description() -> LaunchDescription:
             OpaqueFunction(function=_cuda_preflight),
             rplidar_tf,
             rplidar,
+            rplidar_self_filter,
             front_ultrasonic_serial_bridge,
             rear_ultrasonic_serial_bridge,
             ultrasonic_obstacle_scan,
@@ -2006,6 +2066,7 @@ def generate_launch_description() -> LaunchDescription:
                                     ess_depth,
                                     disparity_baseline_patch,
                                     depth_scan_projector,
+                                    oak_pointcloud_sanitizer,
                                     fused_odom_ekf,
                                     coverage_velocity_smoother,
                                     coverage_velocity_smoother_lifecycle,
