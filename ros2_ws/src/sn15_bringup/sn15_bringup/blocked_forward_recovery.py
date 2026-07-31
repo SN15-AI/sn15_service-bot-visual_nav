@@ -13,6 +13,7 @@ from std_msgs.msg import String
 
 from sn15_bringup.blocked_forward_recovery_core import (
     BlockedForwardRecoveryConfig,
+    RecoveryDecision,
     choose_turn_direction,
     recovery_decision,
     safety_state_blocks_forward,
@@ -24,11 +25,12 @@ class BlockedForwardRecovery(Node):
         super().__init__("sn15_blocked_forward_recovery")
         self.declare_parameter("forward_trigger_mps", 0.015)
         self.declare_parameter("blocked_trigger_duration_s", 5.0)
-        self.declare_parameter("backup_distance_m", 0.10)
-        self.declare_parameter("backup_speed_mps", 0.04)
+        self.declare_parameter("backup_distance_m", 0.05)
+        self.declare_parameter("backup_speed_mps", 0.055)
         self.declare_parameter("angular_speed_radps", 0.18)
         self.declare_parameter("command_duration_s", 0.8)
         self.declare_parameter("cooldown_s", 5.0)
+        self.declare_parameter("clear_cancel_duration_s", 0.25)
         self.declare_parameter("source_timeout_s", 0.6)
         self.declare_parameter("publish_period_s", 0.05)
         self.config = BlockedForwardRecoveryConfig(
@@ -39,6 +41,7 @@ class BlockedForwardRecovery(Node):
             angular_speed_radps=float(self.get_parameter("angular_speed_radps").value),
             command_duration_s=float(self.get_parameter("command_duration_s").value),
             cooldown_s=float(self.get_parameter("cooldown_s").value),
+            clear_cancel_duration_s=float(self.get_parameter("clear_cancel_duration_s").value),
             source_timeout_s=float(self.get_parameter("source_timeout_s").value),
         )
         self.config.validate()
@@ -52,8 +55,10 @@ class BlockedForwardRecovery(Node):
         self._scan_angle_increment = 0.0
         self._scan_range_min = 0.0
         self._scan_range_max = 0.0
+        self._recovery_started_s = 0.0
         self._recovery_active_until_s = 0.0
         self._last_recovery_end_s = -999.0
+        self._recovery_clear_since_s: float | None = None
         self._blocked_since_s: float | None = None
         self._turn_direction = 1
         self._last_reason = ""
@@ -93,7 +98,9 @@ class BlockedForwardRecovery(Node):
         now_s = monotonic()
         if self._recovery_active_until_s > 0.0 and now_s > self._recovery_active_until_s:
             self._last_recovery_end_s = self._recovery_active_until_s
+            self._recovery_started_s = 0.0
             self._recovery_active_until_s = 0.0
+            self._recovery_clear_since_s = None
             self._blocked_since_s = None
         nav_age_s = 999.0 if self._last_nav_s is None else now_s - self._last_nav_s
         nav_linear = 0.0 if self._last_nav_cmd is None else float(self._last_nav_cmd.linear.x)
@@ -104,6 +111,25 @@ class BlockedForwardRecovery(Node):
         nav_forward = nav_age_s <= self.config.source_timeout_s and nav_linear >= self.config.forward_trigger_mps
         output_blocked = blocked_linear is not None and abs(blocked_linear) < self.config.forward_trigger_mps
         blocked_now = nav_forward and (self._safety_blocked or output_blocked)
+        if self._recovery_active_until_s > 0.0:
+            if blocked_now:
+                self._recovery_clear_since_s = None
+            elif self._recovery_clear_since_s is None:
+                self._recovery_clear_since_s = now_s
+            elif now_s - self._recovery_clear_since_s >= self.config.clear_cancel_duration_s:
+                self._last_recovery_end_s = now_s - self.config.cooldown_s
+                self._recovery_started_s = 0.0
+                self._recovery_active_until_s = 0.0
+                self._recovery_clear_since_s = None
+                self._blocked_since_s = None
+                msg = Twist()
+                self._cmd_pub.publish(msg)
+                self._publish_state(
+                    RecoveryDecision(False, 0.0, 0.0, "cleared_during_recovery"),
+                    blocked_duration_s=0.0,
+                    blocked_linear=blocked_linear,
+                )
+                return
         if blocked_now:
             if self._blocked_since_s is None:
                 self._blocked_since_s = now_s
@@ -123,6 +149,7 @@ class BlockedForwardRecovery(Node):
             nav_linear_x_mps=nav_linear,
             nav_age_s=nav_age_s,
             safety_blocked=self._safety_blocked,
+            recovery_started_s=self._recovery_started_s,
             recovery_active_until_s=self._recovery_active_until_s,
             last_recovery_end_s=self._last_recovery_end_s,
             now_s=now_s,
@@ -132,11 +159,21 @@ class BlockedForwardRecovery(Node):
             blocked_duration_s=blocked_duration_s,
         )
         if decision.reason == "triggered":
-            self._recovery_active_until_s = now_s + self.config.backup_duration_s
+            self._recovery_started_s = now_s
+            self._recovery_active_until_s = now_s + self.config.recovery_duration_s
         msg = Twist()
         msg.linear.x = decision.linear_x_mps
         msg.angular.z = decision.angular_z_radps
         self._cmd_pub.publish(msg)
+        self._publish_state(decision, blocked_duration_s=blocked_duration_s, blocked_linear=blocked_linear)
+
+    def _publish_state(
+        self,
+        decision: RecoveryDecision,
+        *,
+        blocked_duration_s: float,
+        blocked_linear: float | None,
+    ) -> None:
         if decision.reason != self._last_reason:
             self._last_reason = decision.reason
             self._state_pub.publish(
@@ -147,6 +184,10 @@ class BlockedForwardRecovery(Node):
                             "backup_distance_m": self.config.backup_distance_m,
                             "backup_duration_s": self.config.backup_duration_s,
                             "backup_speed_mps": self.config.backup_speed_mps,
+                            "turn_duration_s": self.config.command_duration_s,
+                            "turn_speed_radps": self.config.angular_speed_radps,
+                            "recovery_duration_s": self.config.recovery_duration_s,
+                            "clear_cancel_duration_s": self.config.clear_cancel_duration_s,
                             "blocked_duration_s": blocked_duration_s,
                             "blocked_trigger_duration_s": self.config.blocked_trigger_duration_s,
                             "angular_z_radps": decision.angular_z_radps,

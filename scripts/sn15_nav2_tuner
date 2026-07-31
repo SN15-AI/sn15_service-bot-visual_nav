@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Small ROS 2 parameter tuner for SN15 Nav2 testing."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import queue
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from python_qt_binding.QtCore import Qt, QTimer
+from python_qt_binding.QtWidgets import (
+    QApplication,
+    QDoubleSpinBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SNAPSHOT_DIR = ROOT / "data" / "tuning"
+
+
+@dataclass(frozen=True)
+class TuneParam:
+    label: str
+    node: str
+    name: str
+    default: float
+    minimum: float
+    maximum: float
+    step: float
+
+
+PARAMS = [
+    TuneParam("Planner tolerance", "/planner_server", "GridBased.tolerance", 0.8, 0.05, 1.50, 0.05),
+    TuneParam("Local inflation radius", "/local_costmap/local_costmap", "inflation_layer.inflation_radius", 0.40, 0.10, 0.80, 0.01),
+    TuneParam("Local inflation scaling", "/local_costmap/local_costmap", "inflation_layer.cost_scaling_factor", 4.0, 0.5, 12.0, 0.1),
+    TuneParam("Local denoise group", "/local_costmap/local_costmap", "denoise_layer.minimal_group_size", 6.0, 1.0, 20.0, 1.0),
+    TuneParam("Global inflation radius", "/global_costmap/global_costmap", "inflation_layer.inflation_radius", 0.35, 0.10, 0.80, 0.01),
+    TuneParam("Global inflation scaling", "/global_costmap/global_costmap", "inflation_layer.cost_scaling_factor", 4.0, 0.5, 12.0, 0.1),
+    TuneParam("Global denoise group", "/global_costmap/global_costmap", "denoise_layer.minimal_group_size", 4.0, 1.0, 20.0, 1.0),
+    TuneParam("OAK scan local persistence", "/local_costmap/local_costmap", "obstacle_layer.oak_depth_scan.observation_persistence", 0.3, 0.0, 2.0, 0.1),
+    TuneParam("OAK scan global persistence", "/global_costmap/global_costmap", "obstacle_layer.oak_depth_scan.observation_persistence", 0.3, 0.0, 2.0, 0.1),
+    TuneParam("Local voxel persistence", "/local_costmap/local_costmap", "voxel_layer.oak_points.observation_persistence", 0.3, 0.0, 2.0, 0.1),
+    TuneParam("Global voxel persistence", "/global_costmap/global_costmap", "voxel_layer.oak_points.observation_persistence", 0.3, 0.0, 2.0, 0.1),
+    TuneParam("Local voxel min height", "/local_costmap/local_costmap", "voxel_layer.oak_points.min_obstacle_height", 0.30, 0.02, 0.80, 0.01),
+    TuneParam("Local voxel max height", "/local_costmap/local_costmap", "voxel_layer.oak_points.max_obstacle_height", 1.10, 0.40, 1.50, 0.01),
+    TuneParam("RPLidar local min", "/local_costmap/local_costmap", "obstacle_layer.rplidar_scan.obstacle_min_range", 0.20, 0.03, 0.50, 0.01),
+    TuneParam("RPLidar local max", "/local_costmap/local_costmap", "obstacle_layer.rplidar_scan.obstacle_max_range", 12.0, 1.0, 16.0, 0.5),
+    TuneParam("RPLidar local ray min", "/local_costmap/local_costmap", "obstacle_layer.rplidar_scan.raytrace_min_range", 0.20, 0.03, 0.50, 0.01),
+    TuneParam("RPLidar local ray max", "/local_costmap/local_costmap", "obstacle_layer.rplidar_scan.raytrace_max_range", 12.0, 1.0, 16.0, 0.5),
+    TuneParam("RPLidar local persistence", "/local_costmap/local_costmap", "obstacle_layer.rplidar_scan.observation_persistence", 0.5, 0.0, 2.0, 0.1),
+    TuneParam("RPLidar global min", "/global_costmap/global_costmap", "obstacle_layer.rplidar_scan.obstacle_min_range", 0.20, 0.03, 0.50, 0.01),
+    TuneParam("RPLidar global max", "/global_costmap/global_costmap", "obstacle_layer.rplidar_scan.obstacle_max_range", 12.0, 1.0, 16.0, 0.5),
+    TuneParam("RPLidar global ray min", "/global_costmap/global_costmap", "obstacle_layer.rplidar_scan.raytrace_min_range", 0.20, 0.03, 0.50, 0.01),
+    TuneParam("RPLidar global ray max", "/global_costmap/global_costmap", "obstacle_layer.rplidar_scan.raytrace_max_range", 12.0, 1.0, 16.0, 0.5),
+    TuneParam("RPLidar global persistence", "/global_costmap/global_costmap", "obstacle_layer.rplidar_scan.observation_persistence", 0.5, 0.0, 2.0, 0.1),
+    TuneParam("Controller cost distance", "/controller_server", "FollowPath.cost_scaling_dist", 0.30, 0.05, 0.80, 0.01),
+    TuneParam("Controller inflation scaling", "/controller_server", "FollowPath.inflation_cost_scaling_factor", 4.0, 0.5, 12.0, 0.1),
+    TuneParam("Collision time to carrot", "/controller_server", "FollowPath.max_allowed_time_to_collision_up_to_carrot", 0.45, 0.05, 2.0, 0.05),
+    TuneParam("Desired linear speed", "/controller_server", "FollowPath.desired_linear_vel", 0.10, 0.02, 0.25, 0.01),
+    TuneParam("Min approach speed", "/controller_server", "FollowPath.min_approach_linear_velocity", 0.04, 0.01, 0.12, 0.005),
+    TuneParam("Progress allowance", "/controller_server", "progress_checker.movement_time_allowance", 5.0, 1.0, 60.0, 1.0),
+    TuneParam("Backup distance", "/sn15_blocked_forward_recovery", "backup_distance_m", 0.05, 0.03, 0.50, 0.01),
+    TuneParam("Backup speed", "/sn15_blocked_forward_recovery", "backup_speed_mps", 0.055, 0.01, 0.15, 0.005),
+    TuneParam("Recovery turn speed", "/sn15_blocked_forward_recovery", "angular_speed_radps", 0.18, 0.05, 0.35, 0.01),
+    TuneParam("Recovery turn duration", "/sn15_blocked_forward_recovery", "command_duration_s", 0.8, 0.1, 2.0, 0.1),
+    TuneParam("Recovery clear cancel", "/sn15_blocked_forward_recovery", "clear_cancel_duration_s", 0.25, 0.0, 2.0, 0.05),
+    TuneParam("Safety RPLidar stop", "/sn15_safety_gate", "rplidar_stop_distance_m", 0.25, 0.05, 0.80, 0.01),
+    TuneParam("Safety ultrasonic front", "/sn15_safety_gate", "ultrasonic_front_stop_distance_m", 0.35, 0.05, 1.00, 0.01),
+    TuneParam("Depth min height", "/sn15_depth_scan_projector", "min_obstacle_height_m", 0.30, 0.02, 0.60, 0.01),
+    TuneParam("Depth max height", "/sn15_depth_scan_projector", "max_obstacle_height_m", 1.10, 0.50, 1.50, 0.01),
+    TuneParam("Depth range min", "/sn15_depth_scan_projector", "range_min_m", 0.20, 0.10, 1.00, 0.01),
+    TuneParam("Depth range max", "/sn15_depth_scan_projector", "range_max_m", 5.0, 0.5, 12.0, 0.1),
+    TuneParam("Depth angle min", "/sn15_depth_scan_projector", "angle_min_rad", -0.45, -0.95, 0.0, 0.01),
+    TuneParam("Depth angle max", "/sn15_depth_scan_projector", "angle_max_rad", 0.45, 0.0, 0.95, 0.01),
+    TuneParam("Depth row min", "/sn15_depth_scan_projector", "row_min_ratio", 0.25, 0.0, 0.45, 0.01),
+    TuneParam("Depth row max", "/sn15_depth_scan_projector", "row_max_ratio", 0.70, 0.55, 1.0, 0.01),
+    TuneParam("Depth bin points", "/sn15_depth_scan_projector", "min_points_per_bin", 8, 2, 20, 1),
+    TuneParam("Depth self front", "/sn15_depth_scan_projector", "self_mask_front_m", 0.55, 0.20, 0.80, 0.01),
+    TuneParam("Depth self half width", "/sn15_depth_scan_projector", "self_mask_half_width_m", 0.32, 0.15, 0.45, 0.01),
+    TuneParam("Pointcloud max depth", "/sn15_pointcloud_sanitizer", "max_depth_m", 5.0, 0.5, 12.0, 0.1),
+    TuneParam("Pointcloud min voxel points", "/sn15_pointcloud_sanitizer", "min_points_per_voxel", 2, 1, 8, 1),
+    TuneParam("Ultrasonic mark width", "/sn15_ultrasonic_obstacle_scan", "mark_half_width_rad", 0.12, 0.0, 0.30, 0.01),
+]
+
+
+def run_ros(args: list[str], timeout: float = 4.0) -> tuple[bool, str]:
+    try:
+        result = subprocess.run(
+            ["ros2", *args],
+            cwd=ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"timeout after {timeout:.1f}s"
+    return result.returncode == 0, result.stdout.strip()
+
+
+def parse_value(output: str) -> float | None:
+    for prefix in ("Double value is:", "Integer value is:"):
+        if prefix in output:
+            try:
+                return float(output.split(prefix, 1)[1].strip().split()[0])
+            except (IndexError, ValueError):
+                return None
+    try:
+        return float(output.strip())
+    except ValueError:
+        return None
+
+
+class Tuner(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("SN15 Nav2 Fine Tuning")
+        self.resize(980, 760)
+        self._spinboxes: dict[TuneParam, QDoubleSpinBox] = {}
+        self._results: queue.Queue[tuple[str, object]] = queue.Queue()
+        self._pending_tasks = 0
+        self._status = QLabel("ready")
+        self._status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._result_timer = QTimer(self)
+        self._result_timer.timeout.connect(self._drain_results)
+        self._result_timer.start(100)
+
+        root = QWidget()
+        outer = QVBoxLayout(root)
+        actions = QHBoxLayout()
+        refresh = QPushButton("Refresh Live")
+        apply = QPushButton("Apply All")
+        dump = QPushButton("Dump Live")
+        refresh.clicked.connect(self.refresh_live)
+        apply.clicked.connect(self.apply_all)
+        dump.clicked.connect(self.dump_live)
+        actions.addWidget(refresh)
+        actions.addWidget(apply)
+        actions.addWidget(dump)
+        actions.addStretch(1)
+        outer.addLayout(actions)
+
+        grid_holder = QWidget()
+        grid = QGridLayout(grid_holder)
+        grid.setColumnStretch(0, 2)
+        grid.setColumnStretch(1, 3)
+        grid.setColumnStretch(2, 3)
+        grid.setColumnStretch(3, 1)
+        grid.addWidget(QLabel("Label"), 0, 0)
+        grid.addWidget(QLabel("Node"), 0, 1)
+        grid.addWidget(QLabel("Parameter"), 0, 2)
+        grid.addWidget(QLabel("Value"), 0, 3)
+
+        for row, param in enumerate(PARAMS, start=1):
+            spin = QDoubleSpinBox()
+            spin.setRange(param.minimum, param.maximum)
+            spin.setSingleStep(param.step)
+            spin.setDecimals(3)
+            spin.setValue(param.default)
+            set_button = QPushButton("Set")
+            set_button.clicked.connect(lambda _checked=False, p=param: self.apply_one(p))
+            node = QLineEdit(param.node)
+            node.setReadOnly(True)
+            name = QLineEdit(param.name)
+            name.setReadOnly(True)
+            grid.addWidget(QLabel(param.label), row, 0)
+            grid.addWidget(node, row, 1)
+            grid.addWidget(name, row, 2)
+            row_actions = QHBoxLayout()
+            row_actions.addWidget(spin)
+            row_actions.addWidget(set_button)
+            row_widget = QWidget()
+            row_widget.setLayout(row_actions)
+            grid.addWidget(row_widget, row, 3)
+            self._spinboxes[param] = spin
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(grid_holder)
+        outer.addWidget(scroll)
+        outer.addWidget(self._status)
+        self.setCentralWidget(root)
+
+    def refresh_live(self) -> None:
+        def work() -> tuple[str, object]:
+            values: list[tuple[TuneParam, float]] = []
+            failures: list[str] = []
+            for param in self._spinboxes:
+                ok, out = run_ros(["param", "get", param.node, param.name], timeout=3.0)
+                value = parse_value(out) if ok else None
+                if value is None:
+                    failures.append(f"{param.node} {param.name}: {out}")
+                    continue
+                values.append((param, value))
+            return ("refresh", (values, failures))
+
+        self._start_task("refreshing live values...", work)
+
+    def apply_one(self, param: TuneParam) -> None:
+        value = self._spinboxes[param].value()
+        if param.step >= 1.0:
+            value_text = str(int(round(value)))
+        else:
+            value_text = f"{value:.3f}".rstrip("0").rstrip(".")
+
+        def work() -> tuple[str, object]:
+            ok, out = run_ros(["param", "set", param.node, param.name, value_text], timeout=10.0)
+            text = f"set {param.node} {param.name}={value_text}: {out}" if ok else f"failed {param.node} {param.name}: {out}"
+            return ("status", text)
+
+        self._start_task(f"setting {param.label}...", work)
+
+    def apply_all(self) -> None:
+        values = []
+        for param, spin in self._spinboxes.items():
+            value = spin.value()
+            value_text = str(int(round(value))) if param.step >= 1.0 else f"{value:.3f}".rstrip("0").rstrip(".")
+            values.append((param, value_text))
+
+        def work() -> tuple[str, object]:
+            failures = []
+            for param, value_text in values:
+                ok, out = run_ros(["param", "set", param.node, param.name, value_text], timeout=10.0)
+                if not ok:
+                    failures.append(f"{param.label}: {out}")
+            text = "applied all visible values" if not failures else "apply issues: " + " | ".join(failures[:4])
+            return ("status", text)
+
+        self._start_task("applying all visible values...", work)
+
+    def dump_live(self) -> None:
+        def work() -> tuple[str, object]:
+            SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+            path = SNAPSHOT_DIR / f"live_nav2_tuner_{datetime.now().strftime('%Y%m%d_%H%M%S')}.yaml"
+            nodes = sorted({param.node for param in PARAMS})
+            with path.open("w", encoding="utf-8") as stream:
+                stream.write("# SN15 Nav2 tuner live dump\n")
+                stream.write(f"# Generated: {datetime.now().isoformat()}\n\n")
+                for node in nodes:
+                    stream.write(f"# ===== {node} =====\n")
+                    ok, out = run_ros(["param", "dump", node], timeout=8.0)
+                    stream.write(out)
+                    stream.write("\n\n")
+                    if not ok:
+                        stream.write(f"# dump failed for {node}\n\n")
+            return ("status", f"dumped {path}")
+
+        self._start_task("dumping live values...", work)
+
+    def _set_status(self, text: str) -> None:
+        self._status.setText(text)
+
+    def _start_task(self, status: str, work) -> None:
+        self._pending_tasks += 1
+        self._set_status(status)
+
+        def run() -> None:
+            try:
+                self._results.put(work())
+            except Exception as exc:  # pragma: no cover - GUI safety path
+                self._results.put(("status", f"task failed: {exc!r}"))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _drain_results(self) -> None:
+        while True:
+            try:
+                kind, payload = self._results.get_nowait()
+            except queue.Empty:
+                break
+            self._pending_tasks = max(0, self._pending_tasks - 1)
+            if kind == "refresh":
+                values, failures = payload
+                for param, value in values:
+                    self._spinboxes[param].setValue(value)
+                self._set_status(
+                    "refreshed live values"
+                    if not failures
+                    else "refresh issues: " + " | ".join(failures[:4])
+                )
+            elif kind == "status":
+                self._set_status(str(payload))
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    window = Tuner()
+    window.show()
+    window._set_status("ready; click Refresh Live after Nav2 discovery settles")
+    return app.exec_()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

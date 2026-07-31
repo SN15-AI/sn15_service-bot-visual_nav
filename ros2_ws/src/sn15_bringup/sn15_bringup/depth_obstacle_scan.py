@@ -6,6 +6,8 @@ from time import monotonic
 import numpy as np
 
 import rclpy
+from dataclasses import fields
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -26,6 +28,7 @@ class DepthObstacleScanNode(Node):
         self._declare_parameters()
         self.config = self._read_config()
         self.config.validate()
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self._intrinsics: CameraIntrinsics | None = None
         self._scan_pub = self.create_publisher(LaserScan, "scan", qos_profile_sensor_data)
         self._state_pub = self.create_publisher(String, "~/state", 10)
@@ -40,6 +43,30 @@ class DepthObstacleScanNode(Node):
             self._on_watchdog_timer,
         )
         self.get_logger().info("SN15 height-filtered depth obstacle scan started")
+
+    def _on_set_parameters(self, parameters):
+        config_names = {field.name for field in fields(DepthObstacleScanConfig)}
+        updates = {}
+        for parameter in parameters:
+            if parameter.name in config_names:
+                current = getattr(self.config, parameter.name)
+                try:
+                    updates[parameter.name] = int(parameter.value) if isinstance(current, int) else float(parameter.value)
+                except (TypeError, ValueError):
+                    return SetParametersResult(successful=False, reason=f"{parameter.name} must be numeric")
+        if not updates:
+            return SetParametersResult(successful=True)
+
+        values = {field.name: getattr(self.config, field.name) for field in fields(DepthObstacleScanConfig)}
+        values.update(updates)
+        try:
+            next_config = DepthObstacleScanConfig(**values)
+            next_config.validate()
+        except ValueError as exc:
+            return SetParametersResult(successful=False, reason=str(exc))
+
+        self.config = next_config
+        return SetParametersResult(successful=True)
 
     def _declare_parameters(self) -> None:
         self.declare_parameter("output_frame", "base_link")
@@ -56,6 +83,8 @@ class DepthObstacleScanNode(Node):
         self.declare_parameter("angle_increment_rad", 0.01)
         self.declare_parameter("row_stride", 3)
         self.declare_parameter("col_stride", 2)
+        self.declare_parameter("row_min_ratio", 0.0)
+        self.declare_parameter("row_max_ratio", 1.0)
         self.declare_parameter("min_points_per_bin", 2)
         self.declare_parameter("self_mask_front_m", 0.36)
         self.declare_parameter("self_mask_rear_m", 0.34)
@@ -82,6 +111,8 @@ class DepthObstacleScanNode(Node):
             angle_increment_rad=float(self.get_parameter("angle_increment_rad").value),
             row_stride=int(self.get_parameter("row_stride").value),
             col_stride=int(self.get_parameter("col_stride").value),
+            row_min_ratio=float(self.get_parameter("row_min_ratio").value),
+            row_max_ratio=float(self.get_parameter("row_max_ratio").value),
             min_points_per_bin=int(self.get_parameter("min_points_per_bin").value),
             self_mask_front_m=float(self.get_parameter("self_mask_front_m").value),
             self_mask_rear_m=float(self.get_parameter("self_mask_rear_m").value),

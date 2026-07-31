@@ -231,7 +231,11 @@ class SafetyCmdVelGate(Node):
                 "ultrasonic_release_count": self._ultrasonic_latch.release_count,
             }
         self._publish_state(
-            "ultrasonic_blocked" if ultrasonic_blocked else "directional_depth_blocked" if depth_blocked else "forwarded",
+            "ultrasonic_blocked"
+            if ultrasonic_blocked
+            else "directional_depth_blocked"
+            if depth_blocked
+            else "forwarded",
             linear_x=limited.linear.x,
             angular_z=limited.angular.z,
             raw_linear_x=msg.linear.x,
@@ -242,6 +246,10 @@ class SafetyCmdVelGate(Node):
         )
 
     def _on_obstacle_scan(self, msg: LaserScan) -> None:
+        if not self.depth_config.enabled:
+            self._depth_state = None
+            self._depth_latch = DirectionalDepthSafetyLatchState()
+            return
         self._depth_state = scan_directional_depth_safety_state(
             tuple(float(value) for value in msg.ranges),
             angle_min=float(msg.angle_min),

@@ -11,12 +11,12 @@
       <PipelineSequence name="NavigateWithReplanning">
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
-        <RateController hz="2.0">
+        <RateController hz="0.5">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
             <Fallback>
               <ReactiveSequence>
                 <Inverter>
-                  <PathExpiringTimer seconds="8" path="{path}"/>
+                  <PathExpiringTimer seconds="10" path="{path}"/>
                 </Inverter>
                 <Inverter>
                   <GlobalUpdatedGoal/>
@@ -27,9 +27,8 @@
             </Fallback>
             <Sequence>
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
-              <ClearEntireCostmap name="ClearLocalCostmap-BeforePlanningBackUp" service_name="local_costmap/clear_entirely_local_costmap"/>
-              <BackUp backup_dist="0.25" backup_speed="0.035" time_allowance="12"/>
+              <BackUp backup_dist="0.05" backup_speed="0.055" time_allowance="4"/>
+              <Wait wait_duration="0.5"/>
             </Sequence>
           </RecoveryNode>
         </RateController>
@@ -40,8 +39,8 @@
           </Sequence>
           <Sequence>
             <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
-            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
-            <BackUp backup_dist="0.25" backup_speed="0.035" time_allowance="12"/>
+            <BackUp backup_dist="0.05" backup_speed="0.055" time_allowance="4"/>
+            <Wait wait_duration="0.5"/>
           </Sequence>
         </RecoveryNode>
       </PipelineSequence>
@@ -53,12 +52,12 @@
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <RoundRobin name="RecoveryActions">
+            <BackUp backup_dist="0.05" backup_speed="0.055" time_allowance="4"/>
+            <Wait wait_duration="0.5"/>
             <Sequence name="ClearBothCostmaps">
               <ClearEntireCostmap name="ClearLocalCostmap-Recovery" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Recovery" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
-            <BackUp backup_dist="0.25" backup_speed="0.035" time_allowance="12"/>
-            <Wait wait_duration="1.0"/>
           </RoundRobin>
         </ReactiveFallback>
       </Sequence>

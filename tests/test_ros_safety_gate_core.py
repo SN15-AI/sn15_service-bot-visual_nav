@@ -370,9 +370,9 @@ class SafetyGateCoreTests(TestCase):
         self.assertIn("ClearEntireCostmap", tags)
         self.assertIn("PathExpiringTimer", tags)
         self.assertEqual(len(backups), 3)
-        self.assertTrue(all(backup.attrib.get("backup_dist") == "0.25" for backup in backups))
-        self.assertTrue(all(backup.attrib.get("backup_speed") == "0.035" for backup in backups))
-        self.assertTrue(all(timer.attrib.get("seconds") == "8" for timer in root.iter("PathExpiringTimer")))
+        self.assertTrue(all(backup.attrib.get("backup_dist") == "0.05" for backup in backups))
+        self.assertTrue(all(backup.attrib.get("backup_speed") == "0.055" for backup in backups))
+        self.assertTrue(all(timer.attrib.get("seconds") == "10" for timer in root.iter("PathExpiringTimer")))
         self.assertIn("RoundRobin", tags)
         self.assertNotIn("Spin", tags)
 
@@ -405,10 +405,13 @@ class SafetyGateCoreTests(TestCase):
         self.assertIn("rplidar_scan", global_obstacle["observation_sources"])
         self.assertIn("ultrasonic_obstacle_scan", local_obstacle["observation_sources"])
         self.assertIn("ultrasonic_obstacle_scan", global_obstacle["observation_sources"])
-        self.assertEqual(local_obstacle["rplidar_scan"]["topic"], "/scan")
-        self.assertEqual(global_obstacle["rplidar_scan"]["topic"], "/scan")
+        self.assertIn("oak_depth_scan", local_obstacle["observation_sources"])
+        self.assertIn("oak_depth_scan", global_obstacle["observation_sources"])
+        self.assertEqual(local_obstacle["rplidar_scan"]["topic"], "/sn15/rplidar/filtered_scan")
+        self.assertEqual(global_obstacle["rplidar_scan"]["topic"], "/sn15/rplidar/filtered_scan")
         self.assertEqual(local_obstacle["ultrasonic_obstacle_scan"]["topic"], "/sn15/ultrasonic_obstacle_scan")
         self.assertEqual(global_obstacle["ultrasonic_obstacle_scan"]["topic"], "/sn15/ultrasonic_obstacle_scan")
+        self.assertEqual(global_obstacle["oak_depth_scan"]["topic"], "/oak/rgbd/scan")
         self.assertTrue(local_obstacle["rplidar_scan"]["marking"])
         self.assertTrue(global_obstacle["rplidar_scan"]["marking"])
         self.assertTrue(local_obstacle["rplidar_scan"]["clearing"])
@@ -417,6 +420,8 @@ class SafetyGateCoreTests(TestCase):
         self.assertTrue(global_obstacle["rplidar_scan"]["inf_is_valid"])
         self.assertTrue(local_obstacle["ultrasonic_obstacle_scan"]["marking"])
         self.assertTrue(local_obstacle["ultrasonic_obstacle_scan"]["clearing"])
+        self.assertTrue(global_obstacle["ultrasonic_obstacle_scan"]["marking"])
+        self.assertTrue(global_obstacle["ultrasonic_obstacle_scan"]["clearing"])
 
     def test_fastdds_profile_disables_builtin_shm_transport(self) -> None:
         profile_path = Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "sn15_bringup" / "config" / "fastdds_no_shm.xml"
