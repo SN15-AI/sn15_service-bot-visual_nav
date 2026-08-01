@@ -26,7 +26,7 @@ class BlockedForwardRecovery(Node):
         self.declare_parameter("forward_trigger_mps", 0.015)
         self.declare_parameter("blocked_trigger_duration_s", 2.0)
         self.declare_parameter("backup_distance_m", 0.15)
-        self.declare_parameter("backup_speed_mps", 0.04)
+        self.declare_parameter("backup_speed_mps", 0.03)
         self.declare_parameter("angular_speed_radps", 0.18)
         self.declare_parameter("command_duration_s", 0.8)
         self.declare_parameter("cooldown_s", 5.0)
