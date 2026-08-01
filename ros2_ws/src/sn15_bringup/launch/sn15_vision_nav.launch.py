@@ -363,7 +363,7 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             {
                 "use_sim_time": False,
-                "frequency": 30.0,
+                "frequency": 20.0,
                 "sensor_timeout": 0.35,
                 "two_d_mode": True,
                 "transform_time_offset": 0.0,
@@ -1983,7 +1983,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("manual_teleop_angular_speed_radps", default_value="0.16"),
             DeclareLaunchArgument("manual_teleop_command_timeout_s", default_value="0.80"),
             DeclareLaunchArgument("manual_teleop_latch_commands", default_value="True"),
-            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="False"),
+            DeclareLaunchArgument("enable_blocked_forward_recovery", default_value="True"),
             DeclareLaunchArgument("recovery_cmd_vel_topic", default_value="/sn15/recovery_cmd_vel"),
             DeclareLaunchArgument("selected_cmd_vel_topic", default_value="/sn15/selected_cmd_vel"),
             DeclareLaunchArgument("safety_gate_cmd_vel_in_topic", default_value="/sn15/selected_cmd_vel"),

@@ -33,18 +33,13 @@ class BlockedForwardRecovery(Node):
         self.declare_parameter("clear_cancel_duration_s", 0.25)
         self.declare_parameter("source_timeout_s", 0.6)
         self.declare_parameter("publish_period_s", 0.05)
-        self.config = BlockedForwardRecoveryConfig(
-            forward_trigger_mps=float(self.get_parameter("forward_trigger_mps").value),
-            blocked_trigger_duration_s=float(self.get_parameter("blocked_trigger_duration_s").value),
-            backup_distance_m=float(self.get_parameter("backup_distance_m").value),
-            backup_speed_mps=float(self.get_parameter("backup_speed_mps").value),
-            angular_speed_radps=float(self.get_parameter("angular_speed_radps").value),
-            command_duration_s=float(self.get_parameter("command_duration_s").value),
-            cooldown_s=float(self.get_parameter("cooldown_s").value),
-            clear_cancel_duration_s=float(self.get_parameter("clear_cancel_duration_s").value),
-            source_timeout_s=float(self.get_parameter("source_timeout_s").value),
-        )
+        self.config = self._config_from_parameters()
         self.config.validate()
+        self._last_config_error = ""
+        self._last_config_error_log_s = 0.0
+        self._last_parameter_snapshot = self._parameter_snapshot()
+        self._last_publish_period_s = float(self.get_parameter("publish_period_s").value)
+
         self._last_nav_cmd: Twist | None = None
         self._last_nav_s: float | None = None
         self._last_blocked_cmd: Twist | None = None
@@ -68,8 +63,67 @@ class BlockedForwardRecovery(Node):
         self.create_subscription(Twist, "blocked_cmd_vel", self._on_blocked_cmd, 10)
         self.create_subscription(String, "safety_state", self._on_safety_state, 10)
         self.create_subscription(LaserScan, "obstacle_scan", self._on_scan, qos_profile_sensor_data)
-        self.create_timer(float(self.get_parameter("publish_period_s").value), self._publish)
+        self._timer = self.create_timer(self._last_publish_period_s, self._publish)
         self.get_logger().info("SN15 blocked-forward recovery ready")
+
+    def _config_from_parameters(self) -> BlockedForwardRecoveryConfig:
+        return BlockedForwardRecoveryConfig(
+            forward_trigger_mps=float(self.get_parameter("forward_trigger_mps").value),
+            blocked_trigger_duration_s=float(self.get_parameter("blocked_trigger_duration_s").value),
+            backup_distance_m=float(self.get_parameter("backup_distance_m").value),
+            backup_speed_mps=float(self.get_parameter("backup_speed_mps").value),
+            angular_speed_radps=float(self.get_parameter("angular_speed_radps").value),
+            command_duration_s=float(self.get_parameter("command_duration_s").value),
+            cooldown_s=float(self.get_parameter("cooldown_s").value),
+            clear_cancel_duration_s=float(self.get_parameter("clear_cancel_duration_s").value),
+            source_timeout_s=float(self.get_parameter("source_timeout_s").value),
+        )
+
+    def _parameter_snapshot(self) -> tuple[float, ...]:
+        return (
+            float(self.get_parameter("forward_trigger_mps").value),
+            float(self.get_parameter("blocked_trigger_duration_s").value),
+            float(self.get_parameter("backup_distance_m").value),
+            float(self.get_parameter("backup_speed_mps").value),
+            float(self.get_parameter("angular_speed_radps").value),
+            float(self.get_parameter("command_duration_s").value),
+            float(self.get_parameter("cooldown_s").value),
+            float(self.get_parameter("clear_cancel_duration_s").value),
+            float(self.get_parameter("source_timeout_s").value),
+            float(self.get_parameter("publish_period_s").value),
+        )
+
+    def _refresh_config(self) -> None:
+        snapshot = self._parameter_snapshot()
+        if snapshot == self._last_parameter_snapshot:
+            return
+        previous = self.config
+        try:
+            updated = self._config_from_parameters()
+            updated.validate()
+        except ValueError as exc:
+            now_s = monotonic()
+            self.config = previous
+            self._last_parameter_snapshot = snapshot
+            self._last_config_error = str(exc)
+            if now_s - self._last_config_error_log_s >= 2.0:
+                self._last_config_error_log_s = now_s
+                self.get_logger().error(f"ignored invalid blocked-forward recovery parameters: {exc}")
+            return
+        self.config = updated
+        self._last_parameter_snapshot = snapshot
+        self._last_config_error = ""
+        publish_period_s = snapshot[-1]
+        if publish_period_s != self._last_publish_period_s:
+            self._last_publish_period_s = publish_period_s
+            self._timer.cancel()
+            self._timer = self.create_timer(publish_period_s, self._publish)
+        self._publish_state(
+            RecoveryDecision(False, 0.0, 0.0, "parameters_updated"),
+            blocked_duration_s=0.0,
+            blocked_linear=None,
+            force=True,
+        )
 
     def _on_nav_cmd(self, msg: Twist) -> None:
         self._last_nav_cmd = msg
@@ -95,6 +149,7 @@ class BlockedForwardRecovery(Node):
         self._scan_range_max = float(msg.range_max)
 
     def _publish(self) -> None:
+        self._refresh_config()
         now_s = monotonic()
         if self._recovery_active_until_s > 0.0 and now_s > self._recovery_active_until_s:
             self._last_recovery_end_s = self._recovery_active_until_s
@@ -173,8 +228,9 @@ class BlockedForwardRecovery(Node):
         *,
         blocked_duration_s: float,
         blocked_linear: float | None,
+        force: bool = False,
     ) -> None:
-        if decision.reason != self._last_reason:
+        if force or decision.reason != self._last_reason:
             self._last_reason = decision.reason
             self._state_pub.publish(
                 String(
@@ -193,6 +249,7 @@ class BlockedForwardRecovery(Node):
                             "angular_z_radps": decision.angular_z_radps,
                             "linear_x_mps": decision.linear_x_mps,
                             "reason": decision.reason,
+                            "last_config_error": self._last_config_error,
                             "blocked_output_linear_x_mps": blocked_linear,
                             "safety_blocked": self._safety_blocked,
                             "turn_direction": self._turn_direction,
