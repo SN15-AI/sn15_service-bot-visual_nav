@@ -119,7 +119,7 @@ controller_server:
       regulated_linear_scaling_min_speed: 0.04
       cost_scaling_dist: 0.16
       cost_scaling_gain: 0.7
-      inflation_cost_scaling_factor: 8.0
+      inflation_cost_scaling_factor: 5.0
       use_rotate_to_heading: false
       rotate_to_heading_min_angle: 0.12
       stateful: true
@@ -192,10 +192,10 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
-          obstacle_min_range: 0.20
+          observation_persistence: 0.8
+          obstacle_min_range: 0.15
           obstacle_max_range: 12.0
-          raytrace_min_range: 0.20
+          raytrace_min_range: 0.15
           raytrace_max_range: 12.0
           max_obstacle_height: 1.20
           inf_is_valid: true
@@ -204,7 +204,7 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.2
+          observation_persistence: 0.5
           obstacle_min_range: 0.03
           obstacle_max_range: 0.95
           raytrace_min_range: 0.03
@@ -218,8 +218,8 @@ local_costmap:
         group_connectivity_type: 8
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.45
-        cost_scaling_factor: 8.0
+        inflation_radius: 0.55
+        cost_scaling_factor: 5.0
 
 global_costmap:
   global_costmap:
@@ -254,10 +254,10 @@ global_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
-          obstacle_min_range: 0.20
+          observation_persistence: 0.8
+          obstacle_min_range: 0.15
           obstacle_max_range: 12.0
-          raytrace_min_range: 0.20
+          raytrace_min_range: 0.15
           raytrace_max_range: 12.0
           max_obstacle_height: 1.20
           inf_is_valid: true
@@ -266,7 +266,7 @@ global_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.2
+          observation_persistence: 0.5
           obstacle_min_range: 0.03
           obstacle_max_range: 0.95
           raytrace_min_range: 0.03
@@ -280,8 +280,8 @@ global_costmap:
         group_connectivity_type: 8
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.45
-        cost_scaling_factor: 8.0
+        inflation_radius: 0.55
+        cost_scaling_factor: 5.0
 
 waypoint_follower:
   ros__parameters:

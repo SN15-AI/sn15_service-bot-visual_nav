@@ -8,12 +8,12 @@ import math
 class BlockedForwardRecoveryConfig:
     forward_trigger_mps: float = 0.015
     blocked_trigger_duration_s: float = 2.0
-    backup_distance_m: float = 0.15
+    backup_distance_m: float = 0.25
     backup_speed_mps: float = 0.03
-    angular_speed_radps: float = 0.18
-    command_duration_s: float = 0.8
+    angular_speed_radps: float = 0.0
+    command_duration_s: float = 0.0
     cooldown_s: float = 5.0
-    clear_cancel_duration_s: float = 0.25
+    clear_cancel_duration_s: float = 9.0
     source_timeout_s: float = 0.6
     left_sector_min_rad: float = 0.20
     left_sector_max_rad: float = 0.95
@@ -29,10 +29,10 @@ class BlockedForwardRecoveryConfig:
             raise ValueError("backup_distance_m must be positive")
         if self.backup_speed_mps <= 0.0:
             raise ValueError("backup_speed_mps must be positive")
-        if self.angular_speed_radps <= 0.0:
-            raise ValueError("angular_speed_radps must be positive")
-        if self.command_duration_s <= 0.0:
-            raise ValueError("command_duration_s must be positive")
+        if self.angular_speed_radps < 0.0:
+            raise ValueError("angular_speed_radps must be non-negative")
+        if self.command_duration_s < 0.0:
+            raise ValueError("command_duration_s must be non-negative")
         if self.cooldown_s < 0.0:
             raise ValueError("cooldown_s must be non-negative")
         if self.clear_cancel_duration_s < 0.0:
