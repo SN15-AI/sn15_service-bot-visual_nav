@@ -218,7 +218,7 @@
   ros__parameters:
     blocked_trigger_duration_s: 2.0
     backup_distance_m: 0.15
-    backup_speed_mps: 0.055
+    backup_speed_mps: 0.04
     angular_speed_radps: 0.18
     command_duration_s: 0.8
     clear_cancel_duration_s: 0.25
