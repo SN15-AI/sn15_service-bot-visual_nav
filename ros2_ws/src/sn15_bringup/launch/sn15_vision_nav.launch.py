@@ -853,8 +853,8 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             {
                 "forward_trigger_mps": 0.015,
-                "blocked_trigger_duration_s": 5.0,
-                "backup_distance_m": 0.05,
+                "blocked_trigger_duration_s": 2.0,
+                "backup_distance_m": 0.15,
                 "backup_speed_mps": 0.055,
                 "angular_speed_radps": 0.18,
                 "command_duration_s": 0.8,
