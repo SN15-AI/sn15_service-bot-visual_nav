@@ -31,12 +31,13 @@ class UltrasonicObstacleScan(Node):
         self.declare_parameter("angle_max_rad", 3.141592653589793)
         self.declare_parameter("angle_increment_rad", 0.02)
         self.declare_parameter("range_min_m", 0.03)
-        self.declare_parameter("range_max_m", 1.4)
+        self.declare_parameter("range_max_m", 2.05)
         self.declare_parameter("stale_timeout_s", 0.45)
-        self.declare_parameter("front_mark_distance_m", 0.45)
-        self.declare_parameter("rear_mark_distance_m", 0.25)
-        self.declare_parameter("side_mark_distance_m", 0.30)
-        self.declare_parameter("clear_range_m", 0.90)
+        self.declare_parameter("front_mark_distance_m", 2.00)
+        self.declare_parameter("rear_mark_distance_m", 2.00)
+        self.declare_parameter("side_mark_distance_m", 2.00)
+        self.declare_parameter("clear_range_m", 2.05)
+        self.declare_parameter("project_clear_readings", False)
         self.declare_parameter("mark_half_width_rad", 0.08)
         self.declare_parameter("publish_period_s", 0.10)
         self.declare_parameter("state_publish_period_s", 1.0)
@@ -73,6 +74,7 @@ class UltrasonicObstacleScan(Node):
             rear_mark_distance_m=float(self.get_parameter("rear_mark_distance_m").value),
             side_mark_distance_m=float(self.get_parameter("side_mark_distance_m").value),
             clear_range_m=float(self.get_parameter("clear_range_m").value),
+            project_clear_readings=bool(self.get_parameter("project_clear_readings").value),
             mark_half_width_rad=float(self.get_parameter("mark_half_width_rad").value),
         )
         readings = []
@@ -123,6 +125,7 @@ class UltrasonicObstacleScan(Node):
                             "clearing": stats.clearing,
                             "finite_bins": stats.finite_bins,
                             "marked_sensors": list(stats.marked_sensors),
+                            "project_clear_readings": config.project_clear_readings,
                         },
                         sort_keys=True,
                     )

@@ -53,3 +53,15 @@ def parse_ultrasonic_csv_line(line: str, *, config: UltrasonicSerialConfig) -> t
 def clamp_range_for_message(value_m: float, *, config: UltrasonicSerialConfig) -> float:
     config.validate()
     return max(config.min_range_m, min(config.max_range_m, float(value_m)))
+
+
+def matches_stuck_all_sensors_default(
+    values_m: tuple[float, ...],
+    *,
+    target_m: float,
+    tolerance_m: float,
+) -> bool:
+    if target_m <= 0.0 or len(values_m) < 2:
+        return False
+    tolerance_m = max(0.0, float(tolerance_m))
+    return all(abs(float(value_m) - target_m) <= tolerance_m for value_m in values_m)

@@ -10,12 +10,13 @@ class UltrasonicObstacleScanConfig:
     angle_max_rad: float = pi
     angle_increment_rad: float = 0.02
     range_min_m: float = 0.03
-    range_max_m: float = 1.4
+    range_max_m: float = 2.05
     stale_timeout_s: float = 0.45
-    front_mark_distance_m: float = 0.45
-    rear_mark_distance_m: float = 0.25
-    side_mark_distance_m: float = 0.30
-    clear_range_m: float = 0.90
+    front_mark_distance_m: float = 2.00
+    rear_mark_distance_m: float = 2.00
+    side_mark_distance_m: float = 2.00
+    clear_range_m: float = 2.05
+    project_clear_readings: bool = False
     mark_half_width_rad: float = 0.08
 
     def validate(self) -> None:
@@ -70,9 +71,9 @@ class UltrasonicObstacleScanStats:
 
 
 DEFAULT_ULTRASONIC_SENSOR_POSES: dict[str, UltrasonicSensorPose] = {
-    "front_left": UltrasonicSensorPose(0.32, 0.18, 0.35),
-    "front_center": UltrasonicSensorPose(0.34, 0.0, 0.0),
-    "front_right": UltrasonicSensorPose(0.32, -0.18, -0.35),
+    "front_left": UltrasonicSensorPose(0.16, 0.14, 0.0),
+    "front_center": UltrasonicSensorPose(0.16, 0.0, 0.0),
+    "front_right": UltrasonicSensorPose(0.16, -0.14, 0.0),
     "left": UltrasonicSensorPose(-0.04, 0.24, 1.5708),
     "back_left": UltrasonicSensorPose(-0.25, 0.18, 2.3562),
     "middle_back": UltrasonicSensorPose(-0.34, 0.0, 3.1416),
@@ -119,7 +120,7 @@ def ultrasonic_obstacle_scan_ranges(
         if reading.range_m <= mark_distance_m:
             marked += _project_wedge(bins, range_m=reading.range_m, pose=pose, config=config)
             marked_sensors.append(reading.name)
-        else:
+        elif config.project_clear_readings:
             clearing += _project_wedge(bins, range_m=config.clear_range_m, pose=pose, config=config)
     finite_bins = sum(1 for value in bins if isfinite(value))
     return (

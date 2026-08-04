@@ -69,9 +69,9 @@
         clearing: true
         observation_persistence: 0.5
         obstacle_min_range: 0.03
-        obstacle_max_range: 0.95
+        obstacle_max_range: 2.00
         raytrace_min_range: 0.03
-        raytrace_max_range: 1.30
+        raytrace_max_range: 2.05
         max_obstacle_height: 1.20
         inf_is_valid: false
     voxel_layer:
@@ -135,9 +135,9 @@
         clearing: true
         observation_persistence: 0.5
         obstacle_min_range: 0.03
-        obstacle_max_range: 0.95
+        obstacle_max_range: 2.00
         raytrace_min_range: 0.03
-        raytrace_max_range: 1.30
+        raytrace_max_range: 2.05
         max_obstacle_height: 1.20
         inf_is_valid: false
     voxel_layer:
@@ -209,15 +209,15 @@
 
 /sn15_ultrasonic_obstacle_scan:
   ros__parameters:
-    front_mark_distance_m: 0.45
-    clear_range_m: 0.90
+    front_mark_distance_m: 2.00
+    clear_range_m: 2.05
     angle_increment_rad: 0.02
     mark_half_width_rad: 0.12
 
 /sn15_blocked_forward_recovery:
   ros__parameters:
     blocked_trigger_duration_s: 2.0
-    backup_distance_m: 0.25
+    backup_distance_m: 0.15
     backup_speed_mps: 0.03
     angular_speed_radps: 0.0
     command_duration_s: 0.0

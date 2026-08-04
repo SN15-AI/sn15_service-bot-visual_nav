@@ -521,7 +521,7 @@ class RosLaunchConfigTests(TestCase):
         self.assertIn("cost_scaling_dist: 0.30", nav2_text)
         self.assertIn("inflation_cost_scaling_factor: 4.0", nav2_text)
         self.assertIn("max_allowed_time_to_collision_up_to_carrot: 0.45", nav2_text)
-        self.assertIn('"front_mark_distance_m": 0.45', LAUNCH_FILE.read_text())
+        self.assertIn('"front_mark_distance_m": 2.00', LAUNCH_FILE.read_text())
         self.assertIn('"mark_half_width_rad": 0.12', LAUNCH_FILE.read_text())
 
     def test_nav2_exploration_uses_production_bt_and_unknown_aware_costmap(self) -> None:

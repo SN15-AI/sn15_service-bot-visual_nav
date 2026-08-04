@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2_ws" / "src" /
 from sn15_bringup.ultrasonic_serial_bridge_core import (
     UltrasonicSerialConfig,
     clamp_range_for_message,
+    matches_stuck_all_sensors_default,
     parse_ultrasonic_csv_line,
 )
 
@@ -58,3 +59,18 @@ class UltrasonicSerialBridgeCoreTests(TestCase):
         self.assertEqual(clamp_range_for_message(0.01, config=config), 0.03)
         self.assertEqual(clamp_range_for_message(4.5, config=config), 4.0)
         self.assertEqual(clamp_range_for_message(0.41, config=config), 0.41)
+
+    def test_matches_stuck_all_sensors_default_only_when_all_values_match(self) -> None:
+        self.assertTrue(
+            matches_stuck_all_sensors_default((0.50, 0.50, 0.50), target_m=0.50, tolerance_m=0.005)
+        )
+        self.assertTrue(
+            matches_stuck_all_sensors_default((0.496, 0.500, 0.504), target_m=0.50, tolerance_m=0.005)
+        )
+        self.assertFalse(
+            matches_stuck_all_sensors_default((0.50, 0.62, 0.50), target_m=0.50, tolerance_m=0.005)
+        )
+        self.assertFalse(matches_stuck_all_sensors_default((0.50,), target_m=0.50, tolerance_m=0.005))
+        self.assertFalse(
+            matches_stuck_all_sensors_default((0.50, 0.50, 0.50), target_m=0.0, tolerance_m=0.005)
+        )

@@ -14,6 +14,7 @@ from std_msgs.msg import String
 from sn15_bringup.ultrasonic_serial_bridge_core import (
     UltrasonicSerialConfig,
     clamp_range_for_message,
+    matches_stuck_all_sensors_default,
     parse_ultrasonic_csv_line,
 )
 
@@ -38,6 +39,9 @@ class UltrasonicSerialBridge(Node):
         self.declare_parameter("field_of_view_rad", 0.52)
         self.declare_parameter("frame_prefix", "sn15_ultrasonic_")
         self.declare_parameter("sensor_names", list(UltrasonicSerialConfig().sensor_names))
+        self.declare_parameter("stuck_all_sensors_range_m", 0.0)
+        self.declare_parameter("stuck_all_sensors_tolerance_m", 0.005)
+        self.declare_parameter("stuck_all_sensors_required_count", 1)
         self.declare_parameter("state_publish_period_s", 1.0)
         self.config = UltrasonicSerialConfig(
             sensor_names=tuple(str(name) for name in self.get_parameter("sensor_names").value),
@@ -59,6 +63,8 @@ class UltrasonicSerialBridge(Node):
         self._last_valid_wall_s: float | None = None
         self._last_error = ""
         self._last_state_publish_s = 0.0
+        self._stuck_pattern_count = 0
+        self._stuck_replaced_samples = 0
         self._thread = Thread(target=self._serial_loop, name="sn15_ultrasonic_serial", daemon=True)
         self._thread.start()
         self.create_timer(float(self.get_parameter("state_publish_period_s").value), self._publish_state)
@@ -103,6 +109,7 @@ class UltrasonicSerialBridge(Node):
             self._invalid_lines += 1
             self._last_invalid_line = line.strip()[:160]
             return
+        values = self._replace_stuck_default_values(values)
         self._valid_samples += 1
         self._last_valid_wall_s = monotonic()
         stamp = self.get_clock().now().to_msg()
@@ -117,6 +124,26 @@ class UltrasonicSerialBridge(Node):
             msg.range = clamp_range_for_message(value_m, config=self.config)
             self._range_pubs[name].publish(msg)
 
+    def _replace_stuck_default_values(self, values: tuple[float, ...]) -> tuple[float, ...]:
+        target_m = float(self.get_parameter("stuck_all_sensors_range_m").value)
+        if target_m <= 0.0 or len(values) < 2:
+            self._stuck_pattern_count = 0
+            return values
+
+        tolerance_m = max(0.0, float(self.get_parameter("stuck_all_sensors_tolerance_m").value))
+        required_count = max(1, int(self.get_parameter("stuck_all_sensors_required_count").value))
+        if matches_stuck_all_sensors_default(values, target_m=target_m, tolerance_m=tolerance_m):
+            self._stuck_pattern_count += 1
+        else:
+            self._stuck_pattern_count = 0
+            return values
+
+        if self._stuck_pattern_count < required_count:
+            return values
+
+        self._stuck_replaced_samples += 1
+        return tuple(self.config.max_range_m for _ in values)
+
     def _publish_state(self) -> None:
         now_s = monotonic()
         age_s = None if self._last_valid_wall_s is None else now_s - self._last_valid_wall_s
@@ -130,6 +157,9 @@ class UltrasonicSerialBridge(Node):
             "sensor_names": list(self.config.sensor_names),
             "last_valid_age_s": age_s,
             "last_error": self._last_error,
+            "stuck_all_sensors_range_m": float(self.get_parameter("stuck_all_sensors_range_m").value),
+            "stuck_pattern_count": self._stuck_pattern_count,
+            "stuck_replaced_samples": self._stuck_replaced_samples,
             "ready": age_s is not None and age_s <= 1.0 and not self._last_error,
         }
         self._last_state_publish_s = now_s

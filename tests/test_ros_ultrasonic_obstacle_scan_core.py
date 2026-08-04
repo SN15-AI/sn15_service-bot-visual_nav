@@ -22,10 +22,27 @@ class UltrasonicObstacleScanCoreTests(TestCase):
         finite = [value for value in ranges if isfinite(value)]
         self.assertEqual(stats.marked_sensors, ("front_center",))
         self.assertGreaterEqual(len(finite), 7)
-        self.assertTrue(all(0.70 <= value <= 0.80 for value in finite))
+        self.assertTrue(all(0.55 <= value <= 0.60 for value in finite))
 
-    def test_clear_front_reading_publishes_clear_ray_not_obstacle_distance(self) -> None:
+    def test_clear_front_reading_does_not_project_by_default(self) -> None:
         cfg = UltrasonicObstacleScanConfig(front_mark_distance_m=0.45, clear_range_m=0.90)
+
+        ranges, stats = ultrasonic_obstacle_scan_ranges(
+            (UltrasonicObstacleReading("front_center", 0.50, 0.03, 4.0, 0.01),),
+            sensor_poses=DEFAULT_ULTRASONIC_SENSOR_POSES,
+            config=cfg,
+        )
+
+        self.assertEqual(stats.marked, 0)
+        self.assertEqual(stats.clearing, 0)
+        self.assertFalse(any(isfinite(value) for value in ranges))
+
+    def test_clear_front_reading_can_project_clear_ray_when_enabled(self) -> None:
+        cfg = UltrasonicObstacleScanConfig(
+            front_mark_distance_m=0.45,
+            clear_range_m=0.90,
+            project_clear_readings=True,
+        )
 
         ranges, stats = ultrasonic_obstacle_scan_ranges(
             (UltrasonicObstacleReading("front_center", 0.50, 0.03, 4.0, 0.01),),
