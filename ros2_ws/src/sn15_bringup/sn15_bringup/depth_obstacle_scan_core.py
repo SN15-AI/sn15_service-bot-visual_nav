@@ -20,9 +20,9 @@ class CameraIntrinsics:
 
 @dataclass(frozen=True)
 class DepthObstacleScanConfig:
-    camera_x_m: float = 0.26
+    camera_x_m: float = 0.18
     camera_y_m: float = 0.0
-    camera_z_m: float = 0.62
+    camera_z_m: float = 0.67
     min_obstacle_height_m: float = 0.08
     max_obstacle_height_m: float = 1.20
     range_min_m: float = 0.12

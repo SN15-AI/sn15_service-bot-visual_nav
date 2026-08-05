@@ -27,7 +27,7 @@
             </Fallback>
             <Sequence>
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
-              <BackUp backup_dist="0.05" backup_speed="0.055" time_allowance="4"/>
+              <BackUp backup_dist="0.12" backup_speed="0.055" time_allowance="4"/>
               <Wait wait_duration="0.5"/>
             </Sequence>
           </RecoveryNode>
@@ -39,7 +39,7 @@
           </Sequence>
           <Sequence>
             <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
-            <BackUp backup_dist="0.05" backup_speed="0.055" time_allowance="4"/>
+            <BackUp backup_dist="0.12" backup_speed="0.055" time_allowance="4"/>
             <Wait wait_duration="0.5"/>
           </Sequence>
         </RecoveryNode>
@@ -52,7 +52,7 @@
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <RoundRobin name="RecoveryActions">
-            <BackUp backup_dist="0.05" backup_speed="0.055" time_allowance="4"/>
+            <BackUp backup_dist="0.12" backup_speed="0.055" time_allowance="4"/>
             <Wait wait_duration="0.5"/>
             <Sequence name="ClearBothCostmaps">
               <ClearEntireCostmap name="ClearLocalCostmap-Recovery" service_name="local_costmap/clear_entirely_local_costmap"/>

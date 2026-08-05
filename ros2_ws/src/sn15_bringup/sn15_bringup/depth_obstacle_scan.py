@@ -71,9 +71,9 @@ class DepthObstacleScanNode(Node):
     def _declare_parameters(self) -> None:
         self.declare_parameter("output_frame", "base_link")
         self.declare_parameter("scan_time", 0.0667)
-        self.declare_parameter("camera_x_m", 0.26)
+        self.declare_parameter("camera_x_m", 0.18)
         self.declare_parameter("camera_y_m", 0.0)
-        self.declare_parameter("camera_z_m", 0.62)
+        self.declare_parameter("camera_z_m", 0.67)
         self.declare_parameter("min_obstacle_height_m", 0.08)
         self.declare_parameter("max_obstacle_height_m", 1.20)
         self.declare_parameter("range_min_m", 0.12)

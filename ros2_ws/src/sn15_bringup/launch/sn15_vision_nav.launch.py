@@ -217,7 +217,7 @@ def generate_launch_description() -> LaunchDescription:
             "camera_model": "OAK-D-PRO",
             "cam_pos_x": "0.18",
             "cam_pos_y": "0.0",
-            "cam_pos_z": "0.62",
+            "cam_pos_z": "0.67",
             "cam_roll": "0.0",
             "cam_pitch": "0.0",
             "cam_yaw": "0.0",
@@ -854,7 +854,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "forward_trigger_mps": 0.015,
                 "blocked_trigger_duration_s": 2.0,
-                "backup_distance_m": 0.15,
+                "backup_distance_m": 0.22,
                 "backup_speed_mps": 0.03,
                 "angular_speed_radps": 0.0,
                 "command_duration_s": 0.0,
@@ -1016,13 +1016,13 @@ def generate_launch_description() -> LaunchDescription:
                 "output_frame": "base_link",
                 "camera_x_m": 0.18,
                 "camera_y_m": 0.0,
-                "camera_z_m": 0.62,
+                "camera_z_m": 0.67,
                 "min_obstacle_height_m": 0.30,
                 "max_obstacle_height_m": 1.10,
                 "range_min_m": 0.10,
                 "range_max_m": navigation_depth_range_m,
-                "angle_min_rad": -0.45,
-                "angle_max_rad": 0.45,
+                "angle_min_rad": -0.95,
+                "angle_max_rad": 0.95,
                 "angle_increment_rad": 0.01,
                 "row_stride": 3,
                 "col_stride": 2,
@@ -1205,7 +1205,7 @@ def generate_launch_description() -> LaunchDescription:
                 "directional_depth_release_consecutive_scans": 6,
                 "ultrasonic_safety_enabled": enable_ultrasonic_safety,
                 "ultrasonic_stop_distance_m": 0.30,
-                "ultrasonic_front_stop_distance_m": 0.40,
+                "ultrasonic_front_stop_distance_m": 0.32,
                 "ultrasonic_rear_stop_distance_m": 0.30,
                 "ultrasonic_default_min_range_m": 0.03,
                 "ultrasonic_default_max_range_m": 4.0,
@@ -1348,14 +1348,10 @@ def generate_launch_description() -> LaunchDescription:
                     "front_center",
                     "front_right",
                     "left",
-                    "back_left",
-                    "middle_back",
-                    "back_right",
                     "right",
                 ],
                 "range_max_m": 2.05,
                 "front_mark_distance_m": 2.00,
-                "rear_mark_distance_m": 2.00,
                 "side_mark_distance_m": 2.00,
                 "clear_range_m": 2.05,
                 "project_clear_readings": False,
@@ -1364,6 +1360,31 @@ def generate_launch_description() -> LaunchDescription:
             }
         ],
         remappings=[("scan", "/sn15/ultrasonic_obstacle_scan")],
+    )
+    rear_ultrasonic_obstacle_scan = Node(
+        package="sn15_bringup",
+        executable="sn15_ultrasonic_obstacle_scan",
+        name="sn15_rear_ultrasonic_obstacle_scan",
+        output="screen",
+        condition=IfCondition(PythonExpression(["'", enable_ultrasonic_obstacle_scan, "'.lower() in ['true', '1', 'yes']"])),
+        parameters=[
+            {
+                "output_frame": "base_link",
+                "topic_prefix": "/sn15/ultrasonic",
+                "sensor_names": [
+                    "back_left",
+                    "middle_back",
+                    "back_right",
+                ],
+                "range_max_m": 2.05,
+                "rear_mark_distance_m": 0.20,
+                "clear_range_m": 0.20,
+                "project_clear_readings": False,
+                "mark_half_width_rad": 0.12,
+                "publish_period_s": 0.10,
+            }
+        ],
+        remappings=[("scan", "/sn15/rear_ultrasonic_obstacle_scan")],
     )
     ultrasonic_tf_condition = IfCondition(PythonExpression(["'", enable_ultrasonic_serial_bridge, "'.lower() in ['true', '1', 'yes']"]))
     ultrasonic_static_tfs = [
@@ -1617,12 +1638,12 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             {
                 "log_path": obstacle_stop_log_path,
-                "rplidar_stop_distance_m": 0.30,
+                "rplidar_stop_distance_m": 0.26,
                 "rplidar_x_m": 0.205,
                 "rplidar_yaw_rad": 3.19,
                 "rplidar_front_start_x_m": 0.20,
                 "rplidar_front_half_width_m": 0.26,
-                "ultrasonic_front_stop_distance_m": 0.40,
+                "ultrasonic_front_stop_distance_m": 0.32,
                 "ultrasonic_rear_stop_distance_m": 0.30,
                 "ultrasonic_sensor_names": [
                     "front_left",
@@ -2035,6 +2056,7 @@ def generate_launch_description() -> LaunchDescription:
             front_ultrasonic_serial_bridge,
             rear_ultrasonic_serial_bridge,
             ultrasonic_obstacle_scan,
+            rear_ultrasonic_obstacle_scan,
             *ultrasonic_static_tfs,
             external_imu_tf,
             external_imu,

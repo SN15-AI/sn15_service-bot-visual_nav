@@ -13,10 +13,10 @@ amcl:
     do_beamskip: false
     first_map_only: true
     global_frame_id: "map"
-    initial_pose.x: 0.001133789774030447
-    initial_pose.y: 0.021081389859318733
+    initial_pose.x: 0.1505125207601859
+    initial_pose.y: -0.017101315317941124
     initial_pose.z: 0.0
-    initial_pose.yaw: -0.005666077620778399
+    initial_pose.yaw: -0.018820026669163915
     always_reset_initial_pose: true
     set_initial_pose: true
     lambda_short: 0.1
@@ -186,7 +186,7 @@ local_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
-        observation_sources: rplidar_scan oak_depth_scan ultrasonic_obstacle_scan
+        observation_sources: rplidar_scan oak_depth_scan ultrasonic_obstacle_scan rear_ultrasonic_obstacle_scan
         rplidar_scan:
           topic: /sn15/rplidar/filtered_scan
           data_type: LaserScan
@@ -223,6 +223,18 @@ local_costmap:
           raytrace_max_range: 2.05
           max_obstacle_height: 1.20
           inf_is_valid: false
+        rear_ultrasonic_obstacle_scan:
+          topic: /sn15/rear_ultrasonic_obstacle_scan
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          observation_persistence: 0.5
+          obstacle_min_range: 0.03
+          obstacle_max_range: 0.20
+          raytrace_min_range: 0.03
+          raytrace_max_range: 0.20
+          max_obstacle_height: 1.20
+          inf_is_valid: false
       denoise_layer:
         plugin: nav2_costmap_2d::DenoiseLayer
         enabled: true
@@ -230,7 +242,7 @@ local_costmap:
         group_connectivity_type: 8
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.45
+        inflation_radius: 0.35
         cost_scaling_factor: 5.0
 
 global_costmap:
@@ -260,7 +272,7 @@ global_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
-        observation_sources: rplidar_scan oak_depth_scan ultrasonic_obstacle_scan
+        observation_sources: rplidar_scan oak_depth_scan ultrasonic_obstacle_scan rear_ultrasonic_obstacle_scan
         rplidar_scan:
           topic: /sn15/rplidar/filtered_scan
           data_type: LaserScan
@@ -297,6 +309,18 @@ global_costmap:
           raytrace_max_range: 2.05
           max_obstacle_height: 1.20
           inf_is_valid: false
+        rear_ultrasonic_obstacle_scan:
+          topic: /sn15/rear_ultrasonic_obstacle_scan
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          observation_persistence: 0.5
+          obstacle_min_range: 0.03
+          obstacle_max_range: 0.20
+          raytrace_min_range: 0.03
+          raytrace_max_range: 0.20
+          max_obstacle_height: 1.20
+          inf_is_valid: false
       denoise_layer:
         plugin: nav2_costmap_2d::DenoiseLayer
         enabled: true
@@ -304,7 +328,7 @@ global_costmap:
         group_connectivity_type: 8
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.45
+        inflation_radius: 0.35
         cost_scaling_factor: 5.0
 
 waypoint_follower:
@@ -387,7 +411,7 @@ collision_monitor:
     polygons: [FootprintStop, ForwardSlow]
     FootprintStop:
       type: polygon
-      points: "[[0.68, 0.26], [0.68, -0.26], [0.30, -0.26], [0.30, 0.26]]"
+      points: "[[0.64, 0.26], [0.64, -0.26], [0.26, -0.26], [0.26, 0.26]]"
       action_type: stop
       min_points: 4
       visualize: true
@@ -395,7 +419,7 @@ collision_monitor:
       enabled: true
     ForwardSlow:
       type: polygon
-      points: "[[0.88, 0.32], [0.88, -0.32], [0.68, -0.32], [0.68, 0.32]]"
+      points: "[[0.84, 0.32], [0.84, -0.32], [0.64, -0.32], [0.64, 0.32]]"
       action_type: slowdown
       min_points: 4
       slowdown_ratio: 0.45
