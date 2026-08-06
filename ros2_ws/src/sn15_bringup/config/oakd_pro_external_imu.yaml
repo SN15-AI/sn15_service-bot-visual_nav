@@ -30,21 +30,21 @@
       i_publish_topic: false
       i_width: 640
       i_height: 400
-      i_fps: 15.0
+      i_fps: 30.0
     left:
       i_publish_topic: true
       i_width: 640
       i_height: 400
-      i_fps: 15.0
+      i_fps: 30.0
     right:
       i_publish_topic: true
       i_width: 640
       i_height: 400
-      i_fps: 15.0
+      i_fps: 30.0
     stereo:
       i_publish_topic: true
       i_width: 640
       i_height: 400
-      i_fps: 15.0
+      i_fps: 30.0
       i_align_depth: false
       i_subpixel: true

@@ -71,9 +71,9 @@ class UltrasonicObstacleScanStats:
 
 
 DEFAULT_ULTRASONIC_SENSOR_POSES: dict[str, UltrasonicSensorPose] = {
-    "front_left": UltrasonicSensorPose(0.16, 0.14, 0.0),
-    "front_center": UltrasonicSensorPose(0.16, 0.0, 0.0),
-    "front_right": UltrasonicSensorPose(0.16, -0.14, 0.0),
+    "front_left": UltrasonicSensorPose(0.175, 0.14, 0.0),
+    "front_center": UltrasonicSensorPose(0.175, 0.0, 0.0),
+    "front_right": UltrasonicSensorPose(0.175, -0.14, 0.0),
     "left": UltrasonicSensorPose(-0.04, 0.24, 1.5708),
     "back_left": UltrasonicSensorPose(-0.25, 0.18, 2.3562),
     "middle_back": UltrasonicSensorPose(-0.34, 0.0, 3.1416),

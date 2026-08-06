@@ -8,7 +8,7 @@
     mapping_type: static_tsdf
 
     tick_period_ms: 10
-    integrate_depth_rate_hz: 15.0
+    integrate_depth_rate_hz: 30.0
     integrate_color_rate_hz: 0.0
     integrate_lidar_rate_hz: 0.0
     update_mesh_rate_hz: 1.0

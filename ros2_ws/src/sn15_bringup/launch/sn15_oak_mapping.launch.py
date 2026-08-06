@@ -80,8 +80,8 @@ def generate_launch_description() -> LaunchDescription:
             "enable_infra1": "true",
             "enable_infra2": "true",
             "use_rviz": "false",
-            "depth_module.depth_profile": "640,400,15",
-            "depth_module.infra_profile": "640,400,15",
+            "depth_module.depth_profile": "640,400,30",
+            "depth_module.infra_profile": "640,400,30",
             "rgb_camera.color_profile": "320,200,5",
         }.items(),
     )
@@ -179,9 +179,9 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
         parameters=[
             {
-                "scan_time": 0.0667,
+                "scan_time": 0.0333,
                 "output_frame": "base_link",
-                "camera_x_m": 0.18,
+                "camera_x_m": 0.175,
                 "camera_y_m": 0.0,
                 "camera_z_m": 0.67,
                 "min_obstacle_height_m": 0.08,
@@ -206,6 +206,9 @@ def generate_launch_description() -> LaunchDescription:
                 "min_valid_depth_points": 512,
                 "max_obstacle_points": 0,
                 "max_finite_bins_for_spike": 0,
+                "processing_backend": "auto",
+                "gpu_utilization_fallback_threshold": 85.0,
+                "gpu_check_period_s": 1.0,
             }
         ],
         remappings=[
@@ -223,9 +226,9 @@ def generate_launch_description() -> LaunchDescription:
         condition=IfCondition(PythonExpression(["'", enable_depth_mapping_scan, "'.lower() in ['true', '1', 'yes']"])),
         parameters=[
             {
-                "scan_time": 0.0667,
+                "scan_time": 0.0333,
                 "output_frame": "base_link",
-                "camera_x_m": 0.18,
+                "camera_x_m": 0.175,
                 "camera_y_m": 0.0,
                 "camera_z_m": 0.67,
                 "min_obstacle_height_m": 0.20,
@@ -250,6 +253,9 @@ def generate_launch_description() -> LaunchDescription:
                 "min_valid_depth_points": 512,
                 "max_obstacle_points": 0,
                 "max_finite_bins_for_spike": 0,
+                "processing_backend": "auto",
+                "gpu_utilization_fallback_threshold": 85.0,
+                "gpu_check_period_s": 1.0,
             }
         ],
         remappings=[
