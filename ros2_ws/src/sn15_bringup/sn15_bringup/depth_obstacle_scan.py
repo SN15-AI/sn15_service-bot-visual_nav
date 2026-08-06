@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from math import ceil
 from time import monotonic
 
 import numpy as np
@@ -17,6 +19,7 @@ from std_msgs.msg import String
 from sn15_bringup.depth_obstacle_scan_core import (
     CameraIntrinsics,
     DepthObstacleScanConfig,
+    ObstacleScanResult,
     blocked_stop_scan_ranges,
     depth_to_obstacle_scan,
 )
@@ -38,11 +41,16 @@ class DepthObstacleScanNode(Node):
         self._last_scan_publish_s = 0.0
         self._last_watchdog_warn_s = 0.0
         self._last_state_publish_s = 0.0
+        self._last_backend_warn: str | None = None
+        self._last_gpu_check_s = 0.0
+        self._last_gpu_utilization_percent: float | None = None
+        self._torch_checked = False
+        self._torch_module = None
         self._watchdog_timer = self.create_timer(
             float(self.get_parameter("watchdog_publish_period_s").value),
             self._on_watchdog_timer,
         )
-        self.get_logger().info("SN15 height-filtered depth obstacle scan started")
+        self.get_logger().info("SN15 height-filtered depth obstacle scan started backend=auto")
 
     def _on_set_parameters(self, parameters):
         config_names = {field.name for field in fields(DepthObstacleScanConfig)}
@@ -71,7 +79,7 @@ class DepthObstacleScanNode(Node):
     def _declare_parameters(self) -> None:
         self.declare_parameter("output_frame", "base_link")
         self.declare_parameter("scan_time", 0.0667)
-        self.declare_parameter("camera_x_m", 0.18)
+        self.declare_parameter("camera_x_m", 0.175)
         self.declare_parameter("camera_y_m", 0.0)
         self.declare_parameter("camera_z_m", 0.67)
         self.declare_parameter("min_obstacle_height_m", 0.08)
@@ -96,6 +104,9 @@ class DepthObstacleScanNode(Node):
         self.declare_parameter("min_valid_depth_points", 512)
         self.declare_parameter("max_obstacle_points", 0)
         self.declare_parameter("max_finite_bins_for_spike", 0)
+        self.declare_parameter("processing_backend", "auto")
+        self.declare_parameter("gpu_utilization_fallback_threshold", 85.0)
+        self.declare_parameter("gpu_check_period_s", 1.0)
 
     def _read_config(self) -> DepthObstacleScanConfig:
         return DepthObstacleScanConfig(
@@ -132,10 +143,29 @@ class DepthObstacleScanNode(Node):
             return
         try:
             depth_m = _depth_image_to_meters(msg)
-            result = depth_to_obstacle_scan(depth_m, self._intrinsics, self.config)
         except Exception as exc:
-            self.get_logger().error(f"failed to convert depth image to obstacle scan: {exc}")
+            self.get_logger().error(f"failed to decode depth image: {exc}")
             return
+        backend, backend_reason = self._select_processing_backend()
+        try:
+            if backend == "cuda":
+                result = _depth_to_obstacle_scan_torch_cuda(depth_m, self._intrinsics, self.config, self._torch_module)
+            else:
+                result = depth_to_obstacle_scan(depth_m, self._intrinsics, self.config)
+        except Exception as exc:
+            if backend != "cuda":
+                self.get_logger().error(f"failed to convert depth image to obstacle scan: {exc}")
+                return
+            backend = "cpu"
+            backend_reason = f"cuda_failed_fallback_cpu: {exc}"
+            if backend_reason != self._last_backend_warn:
+                self._last_backend_warn = backend_reason
+                self.get_logger().warn(backend_reason)
+            try:
+                result = depth_to_obstacle_scan(depth_m, self._intrinsics, self.config)
+            except Exception as cpu_exc:
+                self.get_logger().error(f"failed to convert depth image to obstacle scan after cuda fallback: {cpu_exc}")
+                return
 
         scan = LaserScan()
         scan.header.stamp = self._scan_stamp(msg)
@@ -163,6 +193,10 @@ class DepthObstacleScanNode(Node):
             {
                 "status": "suppressed_obstacle_spike" if suppressed_obstacle_spike else "real_depth",
                 "ready": result.valid_depth_points >= int(self.get_parameter("min_valid_depth_points").value),
+                "processing_backend": backend,
+                "processing_backend_reason": backend_reason,
+                "requested_processing_backend": str(self.get_parameter("processing_backend").value),
+                "gpu_utilization_percent": self._last_gpu_utilization_percent,
                 "sampled_points": result.sampled_points,
                 "valid_depth_points": result.valid_depth_points,
                 "projected_points": result.projected_points,
@@ -209,11 +243,16 @@ class DepthObstacleScanNode(Node):
         scan.ranges = list(blocked_stop_scan_ranges(self.config))
         self._scan_pub.publish(scan)
         reason = "waiting for first valid depth frame" if self._last_scan_publish_s <= 0.0 else f"depth scan stale for {now_s - self._last_scan_publish_s:.3f}s"
+        backend, backend_reason = self._select_processing_backend()
         self._publish_state(
             {
                 "status": "fail_closed_stop_scan",
                 "ready": False,
                 "reason": reason,
+                "processing_backend": backend,
+                "processing_backend_reason": backend_reason,
+                "requested_processing_backend": str(self.get_parameter("processing_backend").value),
+                "gpu_utilization_percent": self._last_gpu_utilization_percent,
                 "sampled_points": 0,
                 "valid_depth_points": 0,
                 "projected_points": 0,
@@ -232,6 +271,61 @@ class DepthObstacleScanNode(Node):
             return self.get_clock().now().to_msg()
         return msg.header.stamp
 
+    def _select_processing_backend(self) -> tuple[str, str]:
+        requested = str(self.get_parameter("processing_backend").value).strip().lower()
+        if requested in ("", "cpu"):
+            return "cpu", "requested_cpu"
+        if requested not in ("auto", "cuda", "gpu"):
+            if requested != self._last_backend_warn:
+                self._last_backend_warn = requested
+                self.get_logger().warn(f"unsupported depth processing_backend={requested!r}; using auto")
+            requested = "auto"
+
+        utilization = self._gpu_utilization_percent()
+        threshold = float(self.get_parameter("gpu_utilization_fallback_threshold").value)
+        if utilization is not None and threshold > 0.0 and utilization >= threshold:
+            return "cpu", f"gpu_busy_{utilization:.0f}_ge_{threshold:.0f}"
+
+        torch_module = self._torch_cuda_module()
+        if torch_module is None:
+            return "cpu", "cuda_unavailable_fallback_cpu"
+        return "cuda", "cuda_available"
+
+    def _torch_cuda_module(self):
+        if not self._torch_checked:
+            self._torch_checked = True
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    self._torch_module = torch
+                else:
+                    self._torch_module = None
+            except Exception as exc:
+                self._torch_module = None
+                self.get_logger().warn(f"torch cuda backend unavailable: {exc}")
+        return self._torch_module
+
+    def _gpu_utilization_percent(self) -> float | None:
+        now_s = monotonic()
+        check_period_s = float(self.get_parameter("gpu_check_period_s").value)
+        if self._last_gpu_check_s > 0.0 and now_s - self._last_gpu_check_s < check_period_s:
+            return self._last_gpu_utilization_percent
+        self._last_gpu_check_s = now_s
+        try:
+            completed = subprocess.run(
+                ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=0.25,
+            )
+            first_value = completed.stdout.strip().splitlines()[0]
+            self._last_gpu_utilization_percent = float(first_value)
+        except Exception:
+            self._last_gpu_utilization_percent = None
+        return self._last_gpu_utilization_percent
+
     def _publish_state(self, payload: dict[str, object], *, force: bool) -> None:
         now_s = monotonic()
         if not force and now_s - self._last_state_publish_s < float(self.get_parameter("state_publish_period_s").value):
@@ -249,6 +343,107 @@ def _depth_image_to_meters(msg: Image) -> np.ndarray:
         raw = np.frombuffer(msg.data, dtype=np.float32)
         return raw.reshape((int(msg.height), int(msg.step) // 4))[:, : int(msg.width)]
     raise ValueError(f"unsupported depth image encoding: {msg.encoding}")
+
+
+def _depth_to_obstacle_scan_torch_cuda(
+    depth_m: np.ndarray,
+    intrinsics: CameraIntrinsics,
+    config: DepthObstacleScanConfig,
+    torch_module,
+) -> ObstacleScanResult:
+    if torch_module is None:
+        raise RuntimeError("torch cuda module is not available")
+    intrinsics.validate()
+    config.validate()
+    if depth_m.ndim != 2:
+        raise ValueError("depth_m must be a 2D array")
+
+    torch = torch_module
+    device = torch.device("cuda")
+    height, width = depth_m.shape
+    row_start = int(np.floor(np.float32(height) * np.float32(config.row_min_ratio)))
+    row_end = int(np.ceil(np.float32(height) * np.float32(config.row_max_ratio)))
+    row_start = max(0, min(row_start, height))
+    row_end = max(row_start + 1, min(row_end, height))
+
+    rows = torch.arange(row_start, row_end, config.row_stride, dtype=torch.float32, device=device)
+    cols = torch.arange(0, width, config.col_stride, dtype=torch.float32, device=device)
+    if rows.numel() == 0 or cols.numel() == 0:
+        return _empty_scan_from_config(config, 0, 0, 0, 0, 0, 0)
+
+    depth = torch.as_tensor(depth_m, dtype=torch.float32, device=device)
+    sampled = depth[row_start:row_end: config.row_stride, :: config.col_stride]
+    sampled_points = int(sampled.numel())
+    finite = torch.isfinite(sampled) & (sampled > 0.0)
+    valid_depth_points = int(torch.count_nonzero(finite).item())
+    if valid_depth_points == 0:
+        return _empty_scan_from_config(config, sampled_points, 0, 0, 0, 0, 0)
+
+    vv, uu = torch.meshgrid(rows, cols, indexing="ij")
+    z_opt = sampled[finite]
+    x_opt = (uu[finite] - float(intrinsics.cx)) * z_opt / float(intrinsics.fx)
+    y_opt = (vv[finite] - float(intrinsics.cy)) * z_opt / float(intrinsics.fy)
+
+    base_x = float(config.camera_x_m) + z_opt
+    base_y = float(config.camera_y_m) - x_opt
+    base_z = float(config.camera_z_m) - y_opt
+    planar_range = torch.hypot(base_x, base_y)
+    angle = torch.atan2(base_y, base_x)
+
+    height_ok = (base_z >= float(config.min_obstacle_height_m)) & (base_z <= float(config.max_obstacle_height_m))
+    range_ok = (planar_range >= float(config.range_min_m)) & (planar_range <= float(config.range_max_m))
+    angle_ok = (angle >= float(config.angle_min_rad)) & (angle <= float(config.angle_max_rad))
+    self_mask = (
+        (base_x >= float(-config.self_mask_rear_m))
+        & (base_x <= float(config.self_mask_front_m))
+        & (torch.abs(base_y) <= float(config.self_mask_half_width_m))
+    )
+    keep = height_ok & range_ok & angle_ok & ~self_mask
+
+    floor_rejected = int(torch.count_nonzero(~height_ok).item())
+    self_rejected = int(torch.count_nonzero(self_mask & height_ok).item())
+    bin_count = int(ceil((config.angle_max_rad - config.angle_min_rad) / config.angle_increment_rad)) + 1
+    ranges = torch.full((bin_count,), float("inf"), dtype=torch.float32, device=device)
+    if torch.any(keep):
+        indices = torch.floor((angle[keep] - float(config.angle_min_rad)) / float(config.angle_increment_rad)).to(torch.int64)
+        indices = torch.clamp(indices, 0, bin_count - 1)
+        values = planar_range[keep].to(torch.float32)
+        ranges.scatter_reduce_(0, indices, values, reduce="amin", include_self=True)
+        if config.min_points_per_bin > 1:
+            counts = torch.bincount(indices, minlength=bin_count)
+            ranges = torch.where(counts < int(config.min_points_per_bin), torch.full_like(ranges, float("inf")), ranges)
+
+    ranges_tuple = tuple(float(value) for value in ranges.detach().cpu().tolist())
+    return ObstacleScanResult(
+        ranges=ranges_tuple,
+        sampled_points=sampled_points,
+        valid_depth_points=valid_depth_points,
+        projected_points=valid_depth_points,
+        obstacle_points=int(torch.count_nonzero(keep).item()),
+        floor_rejected_points=floor_rejected,
+        self_rejected_points=self_rejected,
+    )
+
+
+def _empty_scan_from_config(
+    config: DepthObstacleScanConfig,
+    sampled_points: int,
+    valid_depth_points: int,
+    projected_points: int,
+    obstacle_points: int,
+    floor_rejected_points: int,
+    self_rejected_points: int,
+) -> ObstacleScanResult:
+    bin_count = int(ceil((config.angle_max_rad - config.angle_min_rad) / config.angle_increment_rad)) + 1
+    return ObstacleScanResult(
+        ranges=tuple(float("inf") for _ in range(bin_count)),
+        sampled_points=sampled_points,
+        valid_depth_points=valid_depth_points,
+        projected_points=projected_points,
+        obstacle_points=obstacle_points,
+        floor_rejected_points=floor_rejected_points,
+        self_rejected_points=self_rejected_points,
+    )
 
 
 def main(args: list[str] | None = None) -> None:

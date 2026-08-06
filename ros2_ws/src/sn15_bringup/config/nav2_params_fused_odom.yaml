@@ -62,7 +62,7 @@ controller_server:
   ros__parameters:
     use_sim_time: false
     odom_topic: /odometry/filtered
-    controller_frequency: 10.0
+    controller_frequency: 20.0
     failure_tolerance: 5.0
     min_x_velocity_threshold: 0.015
     min_y_velocity_threshold: 0.001
@@ -74,7 +74,7 @@ controller_server:
       plugin: nav2_controller::PoseProgressChecker
       required_movement_radius: 0.04
       required_movement_angle: 0.12
-      movement_time_allowance: 5.0
+      movement_time_allowance: 2.0
     goal_checker:
       plugin: nav2_controller::SimpleGoalChecker
       xy_goal_tolerance: 0.25
@@ -93,21 +93,21 @@ controller_server:
       angular_dist_threshold: 0.80
       angular_disengage_threshold: 0.35
       forward_sampling_distance: 0.45
-      rotate_to_heading_angular_vel: 0.18
-      max_angular_accel: 0.35
+      rotate_to_heading_angular_vel: 0.32
+      max_angular_accel: 0.70
       simulate_ahead_time: 0.6
       rotate_to_goal_heading: false
       rotate_to_heading_once: true
       transform_tolerance: 0.50
       closed_loop: true
       desired_linear_vel: 0.10
-      lookahead_dist: 0.55
-      min_lookahead_dist: 0.35
-      max_lookahead_dist: 0.75
+      lookahead_dist: 0.45
+      min_lookahead_dist: 0.30
+      max_lookahead_dist: 0.65
       lookahead_time: 1.5
       use_velocity_scaled_lookahead_dist: false
       use_fixed_curvature_lookahead: true
-      curvature_lookahead_dist: 0.55
+      curvature_lookahead_dist: 0.45
       interpolate_curvature_after_goal: true
       min_approach_linear_velocity: 0.04
       approach_velocity_scaling_dist: 0.75
@@ -137,8 +137,8 @@ planner_server:
       allow_unknown: false
       max_iterations: 1000000
       max_on_approach_iterations: 1000
-      max_planning_time: 2.0
-      cost_travel_multiplier: 8.0
+      max_planning_time: 1.0
+      cost_travel_multiplier: 12.0
       use_final_approach_orientation: false
       smoother:
         max_iterations: 1000
@@ -192,7 +192,7 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.8
+          observation_persistence: 0.2
           obstacle_min_range: 0.15
           obstacle_max_range: 12.0
           raytrace_min_range: 0.15
@@ -204,7 +204,8 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
+          observation_persistence: 0.2
+          expected_update_rate: 0.10
           obstacle_min_range: 0.10
           obstacle_max_range: 3.0
           raytrace_min_range: 0.10
@@ -216,7 +217,7 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
+          observation_persistence: 0.2
           obstacle_min_range: 0.03
           obstacle_max_range: 2.00
           raytrace_min_range: 0.03
@@ -228,7 +229,7 @@ local_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
+          observation_persistence: 0.2
           obstacle_min_range: 0.03
           obstacle_max_range: 0.20
           raytrace_min_range: 0.03
@@ -238,11 +239,11 @@ local_costmap:
       denoise_layer:
         plugin: nav2_costmap_2d::DenoiseLayer
         enabled: true
-        minimal_group_size: 4
+        minimal_group_size: 6
         group_connectivity_type: 8
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.35
+        inflation_radius: 0.40
         cost_scaling_factor: 5.0
 
 global_costmap:
@@ -278,7 +279,7 @@ global_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.8
+          observation_persistence: 0.2
           obstacle_min_range: 0.15
           obstacle_max_range: 12.0
           raytrace_min_range: 0.15
@@ -290,7 +291,8 @@ global_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
+          observation_persistence: 0.2
+          expected_update_rate: 0.10
           obstacle_min_range: 0.10
           obstacle_max_range: 3.0
           raytrace_min_range: 0.10
@@ -302,7 +304,7 @@ global_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
+          observation_persistence: 0.2
           obstacle_min_range: 0.03
           obstacle_max_range: 2.00
           raytrace_min_range: 0.03
@@ -314,7 +316,7 @@ global_costmap:
           data_type: LaserScan
           marking: true
           clearing: true
-          observation_persistence: 0.5
+          observation_persistence: 0.2
           obstacle_min_range: 0.03
           obstacle_max_range: 0.20
           raytrace_min_range: 0.03
@@ -324,11 +326,11 @@ global_costmap:
       denoise_layer:
         plugin: nav2_costmap_2d::DenoiseLayer
         enabled: true
-        minimal_group_size: 4
+        minimal_group_size: 6
         group_connectivity_type: 8
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.35
+        inflation_radius: 0.55
         cost_scaling_factor: 5.0
 
 waypoint_follower:
